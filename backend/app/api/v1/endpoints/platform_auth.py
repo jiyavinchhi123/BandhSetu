@@ -164,14 +164,14 @@ def platform_login(
         business_id=0,
     )
 
-    is_dev = settings.DEBUG or os.getenv("TESTING") == "1"
+    is_testing = os.getenv("TESTING") == "1"
     return PlatformMfaChallengeResponse(
         mfa_required=True,
         challenge_token=challenge_token,
         masked_recipient=masked,
         expires_in_seconds=300,
         message=f"Mandatory MFA verification required. Code sent to {masked}.",
-        dev_mfa_code=mfa_code if is_dev else None,
+        dev_mfa_code=mfa_code if is_testing else None,
     )
 
 

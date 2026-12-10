@@ -34,14 +34,32 @@ class EmailService:
         return f"{masked_name}@{domain}"
 
     @classmethod
-    def generate_otp_html(cls, recipient_name: str, otp: str) -> str:
-        """Generates a luxury BandhSetu branded HTML email template for password reset."""
+    def generate_otp_html(cls, recipient_name: str, otp: str, purpose_label: str = "password reset") -> str:
+        """Generates a BandhSetu branded HTML email template for OTP / MFA verification."""
+        is_reset = "reset" in (purpose_label or "").lower()
+        heading = "Password Reset Verification" if is_reset else purpose_label.strip().title()
+        page_title = f"{heading} — BandhSetu"
+        intro_text = (
+            "We received a request to reset your password for your BandhSetu workshop account. Use the 6-digit verification code below to proceed:"
+            if is_reset
+            else f"We received a {purpose_label} request for your BandhSetu account. Use the 6-digit verification code below to proceed:"
+        )
+        security_note = (
+            "Never share this code with anyone. Once your password is reset, all existing login sessions across devices will be automatically invalidated."
+            if is_reset
+            else "Never share this code with anyone. BandhSetu will never ask you for your one-time verification code."
+        )
+        ignore_note = (
+            "If you did not request this password reset, you can safely ignore this email. Your account remains secure."
+            if is_reset
+            else "If you did not initiate this login or verification request, please change your password immediately and review your active sessions."
+        )
         return f"""<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Password Reset OTP — BandhSetu</title>
+  <title>{page_title}</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #FFF9F6; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #30232A;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #FFF9F6; padding: 40px 10px;">
@@ -60,10 +78,10 @@ class EmailService:
           <!-- Content Body -->
           <tr>
             <td style="padding: 36px 32px 28px;">
-              <h2 style="margin: 0 0 12px; color: #30232A; font-size: 18px; font-weight: 700;">Password Reset Verification</h2>
+              <h2 style="margin: 0 0 12px; color: #30232A; font-size: 18px; font-weight: 700;">{heading}</h2>
               <p style="margin: 0 0 20px; color: #786773; font-size: 14px; line-height: 1.6;">
                 Hello <strong>{recipient_name}</strong>,<br>
-                We received a request to reset your password for your BandhSetu workshop account. Use the 6-digit verification code below to proceed:
+                {intro_text}
               </p>
 
               <!-- OTP Box -->
@@ -78,12 +96,12 @@ class EmailService:
               <!-- Security Information Note -->
               <div style="background-color: #FCEDEC; border-radius: 12px; padding: 14px 16px; margin: 20px 0;">
                 <p style="margin: 0; color: #880D32; font-size: 12px; line-height: 1.5;">
-                  <strong>Security Note:</strong> Never share this code with anyone. Once your password is reset, all existing login sessions across devices will be automatically invalidated.
+                  <strong>Security Note:</strong> {security_note}
                 </p>
               </div>
 
               <p style="margin: 20px 0 0; color: #786773; font-size: 12px; line-height: 1.5;">
-                If you did not request this password reset, you can safely ignore this email. Your account remains secure.
+                {ignore_note}
               </p>
             </td>
           </tr>
@@ -168,7 +186,7 @@ class EmailService:
             f"This code is valid for 5 minutes. Never share this code with anyone.\n"
             f"© 2026 BandhSetu — Smarter Bandhej Management"
         )
-        html_content = cls.generate_otp_html(recipient_name, otp)
+        html_content = cls.generate_otp_html(recipient_name, otp, purpose_label=purpose_label)
         return cls._dispatch_email(
             to_email=to_email,
             subject=subject,

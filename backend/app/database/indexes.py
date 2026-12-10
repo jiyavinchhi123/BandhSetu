@@ -328,14 +328,16 @@ def ensure_multi_tenant_schema(engine: Engine) -> int:
                     )
             conn.commit()
         except Exception as we:
+            conn.rollback()
             logger.debug(f"Worker serial number migration notice: {we}")
 
         # Email verification column on platform_users (unverified existing accounts must verify)
         try:
+            conn.rollback()
             conn.execute(text("ALTER TABLE platform_users ADD COLUMN is_email_verified BOOLEAN NOT NULL DEFAULT FALSE;"))
             conn.commit()
         except Exception:
-            pass
+            conn.rollback()
 
     return applied
 

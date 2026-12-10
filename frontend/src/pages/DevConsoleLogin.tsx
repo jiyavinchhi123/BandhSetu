@@ -30,7 +30,6 @@ export const DevConsoleLogin: React.FC = () => {
   const [password, setPassword] = useState('');
   const [challengeToken, setChallengeToken] = useState('');
   const [maskedRecipient, setMaskedRecipient] = useState('');
-  const [devCodeHint, setDevCodeHint] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +47,6 @@ export const DevConsoleLogin: React.FC = () => {
       const res = await loginStep1(email.trim(), password);
       setChallengeToken(res.challenge_token);
       setMaskedRecipient(res.masked_recipient);
-      setDevCodeHint(res.dev_mfa_code || null);
       setStep('mfa');
     } catch (err: any) {
       const msg = err?.message || 'Invalid platform credentials.';
@@ -155,10 +153,7 @@ export const DevConsoleLogin: React.FC = () => {
           ) : (
             <form onSubmit={handleMfaSubmit} className="space-y-4">
               <div className="p-3 rounded-xl bg-[#FCEDEC]/60 border border-[#F0E1E1] text-xs text-[#30232A]">
-                A 6-digit verification code has been sent to <strong>{maskedRecipient}</strong>.
-                {devCodeHint && (
-                  <p className="mt-1 font-mono text-[#A20D38] font-bold">Dev MFA Code: {devCodeHint}</p>
-                )}
+                A 6-digit verification code has been sent to <strong>{maskedRecipient}</strong>. Please check your email inbox.
               </div>
               <Input
                 label="6-Digit MFA Code"
