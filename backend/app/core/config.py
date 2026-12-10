@@ -18,8 +18,8 @@ class Settings(BaseSettings):
     VERSION: str = "1.0.0"
     API_V1_STR: str = "/api/v1"
 
-    # CORS: supports CORS_ORIGINS or BACKEND_CORS_ORIGINS
-    BACKEND_CORS_ORIGINS: List[str] = Field(
+    # CORS: supports CORS_ORIGINS or BACKEND_CORS_ORIGINS (plain URL, comma-separated, or JSON list)
+    BACKEND_CORS_ORIGINS: Union[List[str], str] = Field(
         default=[
             "http://localhost:5173",
             "http://127.0.0.1:5173",
