@@ -5,11 +5,13 @@
 @layer base {
   html {
     -webkit-tap-highlight-color: transparent;
+    overflow-x: clip;
   }
   body {
     background-color: #FFF9F6;
     color: #30232A;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    overflow-x: clip;
   }
 }
 

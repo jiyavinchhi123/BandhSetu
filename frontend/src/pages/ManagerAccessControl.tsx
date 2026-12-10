@@ -19,7 +19,7 @@ import { api, UserProfile, AuditLogItem } from '../services/api';
 import { Button, Card, Badge, Input, LoadingSpinner, ConfirmDialog } from '../components/ui';
 import { useToast } from '../hooks/useToast';
 import { useLanguage } from '../context/LanguageContext';
-import { formatIndianDate, formatIndianDateTime, formatTelHref } from '../utils/formatters';
+import { formatIndianDate, formatIndianDateTime, formatTelHref, formatMailtoHref } from '../utils/formatters';
 import { translateEntityName } from '../utils/translations';
 
 export const ManagerAccessControl: React.FC = () => {
@@ -349,7 +349,19 @@ export const ManagerAccessControl: React.FC = () => {
                     <h3 className="font-bold text-slate-900 text-base leading-tight">
                       {translateEntityName(m.full_name, language)}
                     </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">{m.email}</p>
+                    {(() => {
+                      const mailtoHref = formatMailtoHref(m.email);
+                      return mailtoHref ? (
+                        <a
+                          href={mailtoHref}
+                          className="text-xs text-slate-500 hover:text-[#A20D38] hover:underline mt-0.5 block break-all transition-colors"
+                        >
+                          {m.email}
+                        </a>
+                      ) : (
+                        <p className="text-xs text-slate-500 mt-0.5">{m.email}</p>
+                      );
+                    })()}
                     {m.phone && (() => {
                       const telHref = formatTelHref(m.phone);
                       return telHref ? (
@@ -550,7 +562,7 @@ export const ManagerAccessControl: React.FC = () => {
               Timings are calculated in Indian Standard Time (IST - Asia/Kolkata).
             </p>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input
                 label="Start Time (IST)"
                 type="time"

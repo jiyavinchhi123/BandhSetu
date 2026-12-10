@@ -516,7 +516,7 @@ export const MoneyDebitCreditLedger: React.FC<MoneyDebitCreditLedgerProps> = ({
       {/* Admin Auditable Reversal Modal */}
       {reversingTxn && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-fade-in print:hidden">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+          <div className="bg-white rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-slate-200">
             <div className="flex items-center gap-3 pb-4 border-b border-slate-100">
               <div className="p-2.5 rounded-xl bg-rose-50 text-rose-600">
                 <RotateCcw className="w-5 h-5" />

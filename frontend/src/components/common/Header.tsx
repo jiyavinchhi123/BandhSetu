@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LogOut, ChevronDown, Languages, User as UserIcon, Building2, ShieldCheck } from 'lucide-react';
+import { LogOut, ChevronDown, Languages, User as UserIcon, Building2, ShieldCheck, Menu } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { APP_NAME } from '../../utils/constants';
 import { useAuth } from '../../context/AuthContext';
@@ -11,9 +11,11 @@ interface HeaderProps {
   searchTerm?: string;
   onSearchChange?: (value: string) => void;
   onOpenQuickAction?: () => void;
+  onOpenMobileMenu?: () => void;
+  isMobileMenuOpen?: boolean;
 }
 
-export const Header: React.FC<HeaderProps> = () => {
+export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu, isMobileMenuOpen = false }) => {
   const { user, role, companyName, companyCode, isPrimaryAdmin, logout } = useAuth();
   const { language, openLanguageModal, t } = useLanguage();
   const navigate = useNavigate();
@@ -30,19 +32,31 @@ export const Header: React.FC<HeaderProps> = () => {
 
   return (
     <header className="sticky top-0 z-30 bg-[#FFF9F6]/90 backdrop-blur-md border-b border-[#F0E1E1] transition-all">
-      <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-4">
-        {/* Mobile Logo Branding & Active Company */}
-        <div className="flex items-center gap-2.5 md:hidden">
+      <div className="max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-2 sm:gap-4">
+        {/* Mobile Hamburger + Logo Branding & Active Company */}
+        <div className="flex items-center gap-2 md:hidden min-w-0">
+          {onOpenMobileMenu && (
+            <button
+              type="button"
+              onClick={onOpenMobileMenu}
+              aria-label="Open navigation menu"
+              aria-expanded={isMobileMenuOpen}
+              aria-controls="mobile-nav-drawer"
+              className="p-2 -ml-1 rounded-xl text-[#30232A] hover:text-[#A20D38] hover:bg-[#FCEDEC] active:scale-95 transition-all touch-target flex items-center justify-center shrink-0"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+          )}
           <img
             src="/bandhsetu-logo.png"
             alt="BandhSetu"
-            className="h-9 w-auto object-contain"
+            className="h-8 w-auto object-contain shrink-0"
           />
-          <div className="flex flex-col border-l border-[#F0E1E1] pl-2.5">
-            <span className="text-sm font-bold text-[#30232A] truncate max-w-[150px]">
+          <div className="flex flex-col border-l border-[#F0E1E1] pl-2 min-w-0">
+            <span className="text-xs sm:text-sm font-bold text-[#30232A] truncate max-w-[125px] sm:max-w-[180px]">
               {companyName || 'Vinchhi Bandhej'}
             </span>
-            <span className="text-[11px] font-bold text-[#A20D38]">
+            <span className="text-[10px] sm:text-[11px] font-bold text-[#A20D38]">
               {companyCode || 'COMP-0001'}
             </span>
           </div>

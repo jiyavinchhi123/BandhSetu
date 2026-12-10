@@ -15,6 +15,7 @@ import { BandhaniWatermark } from './BandhaniMotif';
 
 interface SidebarProps {
   className?: string;
+  onNavigate?: () => void;
 }
 
 interface NavItem {
@@ -24,7 +25,7 @@ interface NavItem {
   badge?: string;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ className = '', onNavigate }) => {
   const { role } = useAuth();
   const { t } = useLanguage();
 
@@ -56,7 +57,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
       <div className="relative z-10">
         {/* Brand Header */}
         <div className="pt-7 pb-5 px-5 flex flex-col items-center text-center">
-          <Link to="/" className="block focus:outline-hidden group">
+          <Link to="/" onClick={onNavigate} className="block focus:outline-hidden group">
             <img
               src="/bandhsetu-logo.png"
               alt="BandhSetu — Smarter Bandhej Management"
@@ -73,6 +74,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ className = '' }) => {
               <NavLink
                 key={item.path}
                 to={item.path}
+                onClick={onNavigate}
                 className={({ isActive }) =>
                   `flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium transition-all group ${
                     isActive

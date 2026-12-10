@@ -16,9 +16,12 @@ import {
   Sliders,
   Users,
   ArrowLeft,
+  Menu,
+  X,
 } from 'lucide-react';
 import { Card, Button, Badge, LoadingSpinner, EmptyState } from '../components/ui';
 import { usePlatformAuth } from '../context/PlatformAuthContext';
+import { formatMailtoHref } from '../utils/formatters';
 import {
   api,
   PlatformOverviewData,
@@ -60,6 +63,7 @@ export const DevConsole: React.FC = () => {
   const navigate = useNavigate();
 
   const [activeSection, setActiveSection] = useState<SectionId>(companyCode ? 'companies' : 'overview');
+  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
   const [deepLinkedCompany, setDeepLinkedCompany] = useState<PlatformCompanyDirectoryItem | null>(null);
   const [deepLinkError, setDeepLinkError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -272,23 +276,51 @@ export const DevConsole: React.FC = () => {
     return `${hrs}h ${mins}m ${secs}s`;
   };
 
+  useEffect(() => {
+    if (!isMobileDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsMobileDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isMobileDrawerOpen]);
+
   return (
-    <div className="min-h-screen bg-[#FFF9F6] text-[#30232A] flex flex-col">
+    <div className="min-h-screen bg-[#FFF9F6] text-[#30232A] flex flex-col overflow-x-clip">
       {/* Top Bar */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#F0E1E1]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#FCEDEC] text-[#A20D38] flex items-center justify-center shrink-0">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setIsMobileDrawerOpen(true)}
+              aria-label="Open Dev Console navigation"
+              aria-expanded={isMobileDrawerOpen}
+              aria-controls="devconsole-mobile-drawer"
+              className="md:hidden p-2 -ml-1 rounded-xl text-[#30232A] hover:text-[#A20D38] hover:bg-[#FCEDEC] touch-target flex items-center justify-center shrink-0"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#FCEDEC] text-[#A20D38] flex items-center justify-center shrink-0">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="font-serif text-lg font-bold text-[#30232A] truncate">BandhSetu Dev Console</h1>
+                <h1 className="font-serif text-base sm:text-lg font-bold text-[#30232A] truncate">BandhSetu Dev Console</h1>
                 <Badge variant={platformUser?.role === 'PLATFORM_OWNER' ? 'danger' : 'info'}>
                   {platformUser?.role}
                 </Badge>
               </div>
-              <p className="text-xs text-[#786773] truncate">{platformUser?.email}</p>
+              {(() => {
+                const mailto = formatMailtoHref(platformUser?.email);
+                return mailto ? (
+                  <a href={mailto} className="text-xs text-[#786773] hover:text-[#A20D38] hover:underline truncate block">
+                    {platformUser?.email}
+                  </a>
+                ) : (
+                  <p className="text-xs text-[#786773] truncate">{platformUser?.email}</p>
+                );
+              })()}
             </div>
           </div>
 
@@ -314,10 +346,59 @@ export const DevConsole: React.FC = () => {
         </div>
       </header>
 
-      <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 flex flex-col md:flex-row gap-6">
-        {/* Responsive Navigation */}
-        <aside className="md:w-60 shrink-0">
-          <div className="flex md:flex-col gap-1.5 overflow-x-auto pb-2 md:pb-0">
+      {/* Mobile Navigation Drawer for DevConsole */}
+      {isMobileDrawerOpen && (
+        <div
+          id="devconsole-mobile-drawer"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Dev Console Navigation"
+          className="md:hidden fixed inset-0 z-50 flex animate-fade-in"
+        >
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+            onClick={() => setIsMobileDrawerOpen(false)}
+          />
+          <div className="relative z-10 w-72 max-w-[85vw] h-full bg-[#FFF9F6] border-r border-[#F0E1E1] shadow-2xl p-4 overflow-y-auto flex flex-col gap-2">
+            <div className="flex items-center justify-between pb-3 border-b border-[#F0E1E1] mb-1">
+              <span className="font-serif font-bold text-sm text-[#30232A]">Dev Console Menu</span>
+              <button
+                type="button"
+                onClick={() => setIsMobileDrawerOpen(false)}
+                aria-label="Close Dev Console navigation"
+                className="p-2 rounded-full text-[#786773] hover:text-[#A20D38] hover:bg-[#FCEDEC]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {navItems.map((item) => {
+              const isActive = activeSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    setActiveSection(item.id);
+                    setIsMobileDrawerOpen(false);
+                  }}
+                  className={`flex items-center gap-2.5 px-3.5 py-3 rounded-xl text-xs font-semibold transition-all cursor-pointer touch-target ${
+                    isActive
+                      ? 'bg-[#A20D38] text-white shadow-xs'
+                      : 'bg-white text-[#30232A] border border-[#F0E1E1] hover:bg-[#FCEDEC]/50'
+                  }`}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className="max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-6 flex-1 flex flex-col md:flex-row gap-6">
+        {/* Desktop Sidebar Navigation */}
+        <aside className="hidden md:block md:w-60 shrink-0">
+          <div className="flex flex-col gap-1.5">
             {navItems.map((item) => {
               const isActive = activeSection === item.id;
               return (

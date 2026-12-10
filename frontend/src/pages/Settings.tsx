@@ -883,7 +883,7 @@ export const Settings: React.FC = () => {
       {/* SUSPENSION MODAL */}
       {showSuspendModal && company && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs animate-fade-in">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border border-[#F0E1E1] space-y-4">
+          <div className="bg-white rounded-3xl p-5 sm:p-8 max-w-md w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-[#F0E1E1] space-y-4">
             <div className="flex items-center gap-3 text-amber-600">
               <div className="p-2.5 rounded-2xl bg-amber-100">
                 <PowerOff className="w-5 h-5 text-amber-700" />
@@ -977,7 +977,7 @@ export const Settings: React.FC = () => {
       {/* STRONG DELETION MODAL */}
       {showDeleteModal && company && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-fade-in">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl border border-rose-200 space-y-4">
+          <div className="bg-white rounded-3xl p-5 sm:p-8 max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-rose-200 space-y-4">
             <div className="flex items-center gap-3 text-rose-600">
               <div className="p-2.5 rounded-2xl bg-rose-100">
                 <AlertTriangle className="w-5 h-5 text-rose-700" />

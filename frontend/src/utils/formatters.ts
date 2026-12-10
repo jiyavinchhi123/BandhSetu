@@ -92,3 +92,16 @@ export function formatTelHref(phone: string | null | undefined): string | null {
   return `tel:${digits}`;
 }
 
+/**
+ * Validate and normalize an email address into a safe `mailto:` URI.
+ * Returns null if the email is missing or invalid.
+ */
+export function formatMailtoHref(email: string | null | undefined): string | null {
+  if (!email) return null;
+  const trimmed = email.trim();
+  if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    return null;
+  }
+  return `mailto:${trimmed}`;
+}
+

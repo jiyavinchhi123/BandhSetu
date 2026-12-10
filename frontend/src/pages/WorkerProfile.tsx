@@ -1208,7 +1208,7 @@ export const WorkerProfile: React.FC = () => {
       {/* MODAL: RECORD PAYMENT OR ADVANCE */}
       {isPaymentOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-fade-in">
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl p-6 space-y-4">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white rounded-2xl shadow-2xl p-5 sm:p-6 space-y-4">
             <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
               <IndianRupee className="w-5 h-5 text-emerald-600" />
               {t('record_payment_modal_title', 'Record Wage Payout / Advance')}
@@ -1294,7 +1294,7 @@ export const WorkerProfile: React.FC = () => {
       {/* MODAL: EDIT WORKER DETAILS */}
       {isEditOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-fade-in">
-          <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl p-6 space-y-4">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-2xl shadow-2xl p-5 sm:p-6 space-y-4">
             <h3 className="text-lg font-bold text-slate-900">{t('edit_artisan_details_title', 'Edit Artisan Details')}</h3>
             <form onSubmit={handleUpdateProfile} className="space-y-3">
               <Input
@@ -1303,7 +1303,7 @@ export const WorkerProfile: React.FC = () => {
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
               />
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Input
                   label={`${t('mobile_number', 'Mobile Number')} *`}
                   required
