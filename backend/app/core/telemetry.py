@@ -848,9 +848,13 @@ class PlatformTelemetryCollector:
                             alert_id=latest_resolved.id,
                             alert_key=ev["alert_key"],
                             severity=severity,
-                            title=f"[Reopened] {ev['title']}",
+                            title=ev["title"],
                             sanitized_message=ev["message"],
                             cooldown_minutes=cooldown_mins,
+                            alert_context={
+                                "alert_key": ev["alert_key"],
+                                "incident_status": "REOPENED",
+                            },
                         )
                         changes += 1
                     else:
@@ -887,6 +891,10 @@ class PlatformTelemetryCollector:
                             title=ev["title"],
                             sanitized_message=ev["message"],
                             cooldown_minutes=cooldown_mins,
+                            alert_context={
+                                "alert_key": ev["alert_key"],
+                                "incident_status": "NEW",
+                            },
                         )
                         changes += 1
             elif existing_active:
@@ -909,6 +917,10 @@ class PlatformTelemetryCollector:
                     severity=severity,
                     title=existing_active.title,
                     sanitized_message=f"Alert {ev['alert_key']} condition cleared and recovered.",
+                    alert_context={
+                        "alert_key": ev["alert_key"],
+                        "incident_status": "RESOLVED",
+                    },
                 )
                 changes += 1
 

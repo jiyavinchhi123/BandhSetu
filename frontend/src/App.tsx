@@ -86,6 +86,22 @@ export const App: React.FC = () => {
                     }
                   />
                   <Route
+                    path="/dev-console/incidents/:incidentId"
+                    element={
+                      <PlatformRoute>
+                        <DevConsole />
+                      </PlatformRoute>
+                    }
+                  />
+                  <Route
+                    path="/dev-console/alerts"
+                    element={
+                      <PlatformRoute>
+                        <DevConsole />
+                      </PlatformRoute>
+                    }
+                  />
+                  <Route
                     path="/dev-console"
                     element={
                       <PlatformRoute>

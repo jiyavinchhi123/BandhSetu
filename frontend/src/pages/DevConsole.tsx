@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Activity,
   Server,
@@ -59,10 +59,14 @@ type SectionId =
 
 export const DevConsole: React.FC = () => {
   const { platformUser, logoutPlatform, hasPermission } = usePlatformAuth();
-  const { companyCode } = useParams<{ companyCode?: string }>();
+  const { companyCode, incidentId } = useParams<{ companyCode?: string; incidentId?: string }>();
+  const location = useLocation();
   const navigate = useNavigate();
+  const isAlertsDeepLink = location.pathname.startsWith('/dev-console/alerts') || Boolean(incidentId);
 
-  const [activeSection, setActiveSection] = useState<SectionId>(companyCode ? 'companies' : 'overview');
+  const [activeSection, setActiveSection] = useState<SectionId>(
+    companyCode ? 'companies' : isAlertsDeepLink ? 'alerts' : 'overview'
+  );
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
   const [deepLinkedCompany, setDeepLinkedCompany] = useState<PlatformCompanyDirectoryItem | null>(null);
   const [deepLinkError, setDeepLinkError] = useState<string | null>(null);
@@ -184,6 +188,23 @@ export const DevConsole: React.FC = () => {
         tasks.push(api.getPlatformIncidents().then(setIncidents));
         tasks.push(api.getPlatformNotifications().then(setNotifications));
         tasks.push(api.getPlatformNotificationSettings().then(setNotifSettings));
+        if (incidentId) {
+          const parsedId = Number(incidentId);
+          if (Number.isInteger(parsedId) && parsedId > 0) {
+            tasks.push(
+              api
+                .getPlatformIncidentDetail(parsedId)
+                .then(setSelectedIncident)
+                .catch((err: any) => {
+                  setSelectedIncident(null);
+                  setError(err?.message || `Unable to load incident INC-${incidentId}.`);
+                })
+            );
+          } else {
+            setSelectedIncident(null);
+            setError('Invalid incident ID in URL.');
+          }
+        }
       }
       if (isOwner) {
         tasks.push(api.getPlatformAlertRules().then(setAlertRules));
@@ -241,6 +262,7 @@ export const DevConsole: React.FC = () => {
     canPlatformUsers,
     canCompanies,
     companyCode,
+    incidentId,
     perfRange,
     compSearch,
     compStatusFilter,
@@ -256,8 +278,10 @@ export const DevConsole: React.FC = () => {
   useEffect(() => {
     if (companyCode) {
       setActiveSection('companies');
+    } else if (isAlertsDeepLink) {
+      setActiveSection('alerts');
     }
-  }, [companyCode]);
+  }, [companyCode, isAlertsDeepLink]);
 
   useEffect(() => {
     loadSectionData();
