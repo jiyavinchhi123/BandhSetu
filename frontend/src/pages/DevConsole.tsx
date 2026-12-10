@@ -79,9 +79,14 @@ export const DevConsole: React.FC = () => {
   const [companies, setCompanies] = useState<PlatformCompanyMetadataItem[]>([]);
   const [companyDir, setCompanyDir] = useState<PaginatedResponse<PlatformCompanyDirectoryItem> | null>(null);
   const [compSearch, setCompSearch] = useState<string>('');
-  const [compStatusFilter, setCompStatusFilter] = useState<'Active' | 'Suspended' | ''>('');
+  const [compStatusFilter, setCompStatusFilter] = useState<string>('');
+  const [compDateFrom, setCompDateFrom] = useState<string>('');
+  const [compDateTo, setCompDateTo] = useState<string>('');
   const [compPage, setCompPage] = useState<number>(1);
-  const [compModal, setCompModal] = useState<{ company: PlatformCompanyDirectoryItem; action: 'suspend' | 'reactivate' } | null>(null);
+  const [compModal, setCompModal] = useState<{
+    company: PlatformCompanyDirectoryItem;
+    action: 'approve' | 'reject' | 'suspend' | 'reactivate';
+  } | null>(null);
   const [compReason, setCompReason] = useState<string>('');
   const [compPassword, setCompPassword] = useState<string>('');
 
@@ -184,7 +189,9 @@ export const DevConsole: React.FC = () => {
           api
             .getPlatformCompanyDirectory({
               search: compSearch || undefined,
-              status: compStatusFilter || undefined,
+              status: (compStatusFilter as any) || undefined,
+              date_from: compDateFrom || undefined,
+              date_to: compDateTo || undefined,
               page: compPage,
               page_size: 15,
             })
@@ -208,6 +215,8 @@ export const DevConsole: React.FC = () => {
     perfRange,
     compSearch,
     compStatusFilter,
+    compDateFrom,
+    compDateTo,
     compPage,
     auditSearchActor,
     auditSearchAction,
@@ -736,13 +745,61 @@ export const DevConsole: React.FC = () => {
               {/* 6. COMPANY DIRECTORY */}
               {activeSection === 'companies' && canCompanies && (
                 <div className="space-y-4">
+                  {/* Pending Review Companies Section */}
+                  {companyDir && companyDir.items.some((c) => c.status === 'PENDING_REVIEW') && (
+                    <Card>
+                      <h2 className="font-serif text-base font-bold text-[#30232A] mb-3">Pending Company Approvals</h2>
+                      <div className="space-y-2.5 text-xs">
+                        {companyDir.items
+                          .filter((c) => c.status === 'PENDING_REVIEW')
+                          .map((c) => (
+                            <div key={c.id} className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
+                              <div>
+                                <p className="font-bold text-amber-900">
+                                  {c.name} ({c.code}) — PENDING REVIEW
+                                </p>
+                                <p className="text-amber-800">
+                                  Owner: {c.owner_name || 'Primary Admin'} ({c.owner_email || 'n/a'}) • Registered: {new Date(c.created_at).toLocaleString()}
+                                </p>
+                              </div>
+                              {isOwner && (
+                                <div className="flex gap-2">
+                                  <Button
+                                    size="sm"
+                                    onClick={() => {
+                                      setCompModal({ company: c, action: 'approve' });
+                                      setCompReason('');
+                                      setCompPassword('');
+                                    }}
+                                  >
+                                    Approve
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => {
+                                      setCompModal({ company: c, action: 'reject' });
+                                      setCompReason('');
+                                      setCompPassword('');
+                                    }}
+                                  >
+                                    Reject
+                                  </Button>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                      </div>
+                    </Card>
+                  )}
+
                   <Card>
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                       <h2 className="font-serif text-base font-bold text-[#30232A]">Company Directory (Non-Operational Metadata)</h2>
                       <div className="flex flex-wrap gap-2">
                         <input
                           type="text"
-                          placeholder="Search name or code..."
+                          placeholder="Search name, code, email..."
                           value={compSearch}
                           onChange={(e) => {
                             setCompSearch(e.target.value);
@@ -753,15 +810,37 @@ export const DevConsole: React.FC = () => {
                         <select
                           value={compStatusFilter}
                           onChange={(e) => {
-                            setCompStatusFilter(e.target.value as 'Active' | 'Suspended' | '');
+                            setCompStatusFilter(e.target.value);
                             setCompPage(1);
                           }}
                           className="px-3 py-1.5 rounded-lg border border-[#F0E1E1] text-xs bg-white"
                         >
                           <option value="">All Statuses</option>
-                          <option value="Active">Active</option>
-                          <option value="Suspended">Suspended</option>
+                          <option value="PENDING_REVIEW">Pending Review</option>
+                          <option value="ACTIVE">Active</option>
+                          <option value="SUSPENDED">Suspended</option>
+                          <option value="REJECTED">Rejected</option>
                         </select>
+                        <input
+                          type="date"
+                          title="Registered From"
+                          value={compDateFrom}
+                          onChange={(e) => {
+                            setCompDateFrom(e.target.value);
+                            setCompPage(1);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg border border-[#F0E1E1] text-xs"
+                        />
+                        <input
+                          type="date"
+                          title="Registered To"
+                          value={compDateTo}
+                          onChange={(e) => {
+                            setCompDateTo(e.target.value);
+                            setCompPage(1);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg border border-[#F0E1E1] text-xs"
+                        />
                       </div>
                     </div>
 
@@ -774,57 +853,95 @@ export const DevConsole: React.FC = () => {
                             <thead>
                               <tr className="border-b border-[#F0E1E1] text-[#786773]">
                                 <th className="py-2 pr-4">Code</th>
-                                <th className="py-2 pr-4">Company Name</th>
+                                <th className="py-2 pr-4">Company &amp; Owner</th>
                                 <th className="py-2 pr-4">Status</th>
                                 <th className="py-2 pr-4">Users</th>
-                                <th className="py-2 pr-4">Last Activity</th>
+                                <th className="py-2 pr-4">Reason / Notes</th>
                                 <th className="py-2 pr-4">Registered</th>
                                 {isOwner && <th className="py-2">Actions</th>}
                               </tr>
                             </thead>
                             <tbody>
-                              {(companyDir ? companyDir.items : companies.map((c) => ({ ...c, last_activity_at: null, suspension_reason: null }))).map((c) => (
-                                <tr key={c.id} className="border-b border-slate-100">
-                                  <td className="py-2.5 pr-4 font-mono font-bold text-[#A20D38]">{c.code}</td>
-                                  <td className="py-2.5 pr-4 font-semibold">{c.name}</td>
-                                  <td className="py-2.5 pr-4">
-                                    <Badge variant={c.status === 'Active' ? 'success' : 'danger'}>{c.status}</Badge>
-                                  </td>
-                                  <td className="py-2.5 pr-4">{c.registered_users}</td>
-                                  <td className="py-2.5 pr-4 text-[#786773]">
-                                    {c.last_activity_at ? new Date(c.last_activity_at).toLocaleString() : 'Not available'}
-                                  </td>
-                                  <td className="py-2.5 pr-4 text-[#786773]">{new Date(c.created_at).toLocaleDateString()}</td>
-                                  {isOwner && (
-                                    <td className="py-2.5">
-                                      {c.status === 'Active' ? (
-                                        <Button
-                                          size="sm"
-                                          variant="secondary"
-                                          onClick={() => {
-                                            setCompModal({ company: c, action: 'suspend' });
-                                            setCompReason('');
-                                            setCompPassword('');
-                                          }}
-                                        >
-                                          Suspend
-                                        </Button>
-                                      ) : (
-                                        <Button
-                                          size="sm"
-                                          onClick={() => {
-                                            setCompModal({ company: c, action: 'reactivate' });
-                                            setCompReason('');
-                                            setCompPassword('');
-                                          }}
-                                        >
-                                          Reactivate
-                                        </Button>
+                              {(companyDir ? companyDir.items : companies.map((c) => ({ ...c, last_activity_at: null, suspension_reason: null, rejection_reason: null, owner_name: null, owner_email: null }))).map((c) => {
+                                const stUp = (c.status || '').toUpperCase();
+                                const badgeVariant =
+                                  stUp === 'ACTIVE' ? 'success' : stUp === 'PENDING_REVIEW' ? 'warning' : 'danger';
+                                return (
+                                  <tr key={c.id} className="border-b border-slate-100">
+                                    <td className="py-2.5 pr-4 font-mono font-bold text-[#A20D38]">{c.code}</td>
+                                    <td className="py-2.5 pr-4">
+                                      <p className="font-semibold">{c.name}</p>
+                                      {c.owner_email && (
+                                        <p className="text-[11px] text-[#786773]">
+                                          {c.owner_name || 'Owner'} ({c.owner_email})
+                                        </p>
                                       )}
                                     </td>
-                                  )}
-                                </tr>
-                              ))}
+                                    <td className="py-2.5 pr-4">
+                                      <Badge variant={badgeVariant}>{c.status}</Badge>
+                                    </td>
+                                    <td className="py-2.5 pr-4">{c.registered_users}</td>
+                                    <td className="py-2.5 pr-4 max-w-xs truncate text-[#786773]">
+                                      {c.suspension_reason || c.rejection_reason || '—'}
+                                    </td>
+                                    <td className="py-2.5 pr-4 text-[#786773]">{new Date(c.created_at).toLocaleDateString()}</td>
+                                    {isOwner && (
+                                      <td className="py-2.5 flex flex-wrap gap-1.5">
+                                        {(stUp === 'PENDING_REVIEW' || stUp === 'REJECTED') && (
+                                          <Button
+                                            size="sm"
+                                            onClick={() => {
+                                              setCompModal({ company: c, action: 'approve' });
+                                              setCompReason('');
+                                              setCompPassword('');
+                                            }}
+                                          >
+                                            Approve
+                                          </Button>
+                                        )}
+                                        {stUp === 'PENDING_REVIEW' && (
+                                          <Button
+                                            size="sm"
+                                            variant="secondary"
+                                            onClick={() => {
+                                              setCompModal({ company: c, action: 'reject' });
+                                              setCompReason('');
+                                              setCompPassword('');
+                                            }}
+                                          >
+                                            Reject
+                                          </Button>
+                                        )}
+                                        {stUp === 'ACTIVE' && (
+                                          <Button
+                                            size="sm"
+                                            variant="secondary"
+                                            onClick={() => {
+                                              setCompModal({ company: c, action: 'suspend' });
+                                              setCompReason('');
+                                              setCompPassword('');
+                                            }}
+                                          >
+                                            Suspend
+                                          </Button>
+                                        )}
+                                        {stUp === 'SUSPENDED' && (
+                                          <Button
+                                            size="sm"
+                                            onClick={() => {
+                                              setCompModal({ company: c, action: 'reactivate' });
+                                              setCompReason('');
+                                              setCompPassword('');
+                                            }}
+                                          >
+                                            Reactivate
+                                          </Button>
+                                        )}
+                                      </td>
+                                    )}
+                                  </tr>
+                                );
+                              })}
                             </tbody>
                           </table>
                         </div>
@@ -844,17 +961,26 @@ export const DevConsole: React.FC = () => {
                   {compModal && isOwner && (
                     <Card>
                       <h3 className="font-serif text-sm font-bold text-[#30232A] mb-2">
-                        {compModal.action === 'suspend' ? 'Suspend Company' : 'Reactivate Company'}: {compModal.company.name} ({compModal.company.code})
+                        {compModal.action === 'approve'
+                          ? 'Approve Company'
+                          : compModal.action === 'reject'
+                          ? 'Reject Registration'
+                          : compModal.action === 'suspend'
+                          ? 'Suspend / Restrict Company'
+                          : 'Reactivate Company'}
+                        : {compModal.company.name} ({compModal.company.code})
                       </h3>
                       <p className="text-xs text-[#786773] mb-3">
                         {compModal.action === 'suspend'
                           ? 'Suspending revokes existing tenant sessions and blocks logins while preserving 100% of company data and audit logs.'
-                          : 'Reactivating restores tenant login access without recreating company records.'}
+                          : compModal.action === 'reject'
+                          ? 'Rejecting blocks tenant access and records the rejection reason in immutable platform audit logs.'
+                          : 'Confirming activates tenant access without altering company records.'}
                       </p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
                         <input
                           type="text"
-                          placeholder="Reason (min 5 characters)..."
+                          placeholder={compModal.action === 'approve' ? 'Approval note (optional)...' : 'Reason (min 5 characters)...'}
                           value={compReason}
                           onChange={(e) => setCompReason(e.target.value)}
                           className="px-3 py-2 rounded-lg border border-[#F0E1E1] text-xs"
@@ -872,7 +998,11 @@ export const DevConsole: React.FC = () => {
                           size="sm"
                           onClick={async () => {
                             try {
-                              if (compModal.action === 'suspend') {
+                              if (compModal.action === 'approve') {
+                                await api.approvePlatformCompany(compModal.company.id, compPassword, compReason || undefined);
+                              } else if (compModal.action === 'reject') {
+                                await api.rejectPlatformCompany(compModal.company.id, compReason, compPassword);
+                              } else if (compModal.action === 'suspend') {
                                 await api.suspendPlatformCompany(compModal.company.id, compReason, compPassword);
                               } else {
                                 await api.reactivatePlatformCompany(compModal.company.id, compReason, compPassword);
@@ -884,7 +1014,7 @@ export const DevConsole: React.FC = () => {
                             }
                           }}
                         >
-                          Confirm {compModal.action === 'suspend' ? 'Suspension' : 'Reactivation'}
+                          Confirm {compModal.action.toUpperCase()}
                         </Button>
                         <Button size="sm" variant="secondary" onClick={() => setCompModal(null)}>Cancel</Button>
                       </div>

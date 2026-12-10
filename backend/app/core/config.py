@@ -85,6 +85,7 @@ class Settings(BaseSettings):
     ALERT_COOLDOWN_MINUTES: int = 15
     PLATFORM_ALERT_EMAILS: Optional[str] = None
     EXTERNAL_MONITOR_SECRET: Optional[str] = None
+    REQUIRE_COMPANY_APPROVAL: bool = False
 
     # SMTP Email Configuration (100% Free Lifetime Email OTP Delivery)
     SMTP_HOST: str = "smtp.gmail.com"

@@ -24,11 +24,15 @@ class Company(Base):
     email = Column(String(255), nullable=True)
     gst_number = Column(String(50), nullable=True)
 
-    # Status & Suspension (blocks access while preserving 100% of data)
-    status = Column(String(20), default="Active", nullable=False)  # "Active", "Suspended", "Deleted"
+    # Status & Approval/Suspension (blocks access while preserving 100% of data)
+    status = Column(String(30), default="Active", nullable=False)  # "PENDING_REVIEW", "ACTIVE"/"Active", "SUSPENDED"/"Suspended", "REJECTED", "Deleted"
     suspension_reason = Column(Text, nullable=True)
     suspended_at = Column(DateTime, nullable=True)
     suspended_by_id = Column(Integer, nullable=True)
+
+    reviewed_at = Column(DateTime, nullable=True)
+    reviewed_by_id = Column(Integer, nullable=True)
+    rejection_reason = Column(Text, nullable=True)
 
     # Operational rules and business hours (per company)
     operating_hours_start = Column(String(10), default="08:00", nullable=False)

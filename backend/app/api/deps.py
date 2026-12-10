@@ -134,11 +134,22 @@ def get_current_user(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="This company account has been closed and deleted.",
                 )
-            if company.status == "Suspended":
-                suspension_msg = company.suspension_reason or "Company account suspended by administrator."
+            if company.status in ("Suspended", "SUSPENDED"):
+                suspension_msg = company.suspension_reason or "Company account restricted by administrator."
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail=f"Company '{company.name}' ({company.code}) has been suspended: {suspension_msg}. All company records are preserved safely.",
+                    detail=f"Company '{company.name}' ({company.code}) has been restricted/suspended: {suspension_msg}. All company records are preserved safely.",
+                )
+            if company.status == "PENDING_REVIEW":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Company '{company.name}' ({company.code}) is pending Platform Owner review and approval.",
+                )
+            if company.status == "REJECTED":
+                rej_msg = company.rejection_reason or "Registration was not approved."
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Company '{company.name}' ({company.code}) registration was rejected: {rej_msg}.",
                 )
 
     # Enforce access hours and lock conditions for managers on every protected endpoint

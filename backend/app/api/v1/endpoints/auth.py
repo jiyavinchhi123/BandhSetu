@@ -269,11 +269,22 @@ def login(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Company '{company.name}' ({company.code}) has been closed and deleted."
             )
-        if company.status == "Suspended":
-            suspension_msg = company.suspension_reason or "Company account suspended by administrator."
+        if company.status in ("Suspended", "SUSPENDED"):
+            suspension_msg = company.suspension_reason or "Company account restricted by administrator."
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Company '{company.name}' ({company.code}) has been suspended: {suspension_msg}. All company data is safely preserved."
+                detail=f"Company '{company.name}' ({company.code}) account is restricted/suspended: {suspension_msg}. All company data is safely preserved."
+            )
+        if company.status == "PENDING_REVIEW":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Company '{company.name}' ({company.code}) is pending Platform Owner review and approval."
+            )
+        if company.status == "REJECTED":
+            rej_msg = company.rejection_reason or "Registration was not approved."
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Company '{company.name}' ({company.code}) registration was rejected: {rej_msg}."
             )
 
     # For managers, enforce approval status, operating hours, and lock status immediately on login attempt!
@@ -593,6 +604,7 @@ def register_company(
     company_code = f"COMP-{next_id:04d}"
 
     # 4. Create Company record
+    initial_status = "PENDING_REVIEW" if settings.REQUIRE_COMPANY_APPROVAL else "Active"
     new_company = Company(
         code=company_code,
         name=clean_company_name,
@@ -601,7 +613,7 @@ def register_company(
         state=req.state or "Gujarat",
         phone=clean_phone,
         email=clean_email,
-        status="Active",
+        status=initial_status,
     )
     db.add(new_company)
     db.flush()
@@ -632,18 +644,52 @@ def register_company(
     db.refresh(primary_admin)
     db.refresh(new_company)
 
-    # 6. Audit log
+    # 6. Audit log & notify Platform Owner asynchronously
     access_control_service.log_audit(
         db=db,
-        action="COMPANY_REGISTERED",
+        action="COMPANY_REGISTERED_PENDING" if initial_status == "PENDING_REVIEW" else "COMPANY_REGISTERED",
         user_id=primary_admin.id,
         user_email=primary_admin.email,
         user_role="admin",
         ip_address=client_ip,
-        details=f"New company '{clean_company_name}' ({company_code}) created with Primary Admin {primary_admin.email}"
+        details=f"New company '{clean_company_name}' ({company_code}) created with Primary Admin {primary_admin.email} (status={initial_status})",
+        business_id=0,
     )
+    try:
+        from app.services.notification_service import NotificationService
+        NotificationService.notify_company_registration(
+            company_id=new_company.id,
+            company_code=new_company.code,
+            company_name=new_company.name,
+            owner_name=primary_admin.full_name,
+            owner_email=primary_admin.email,
+            registered_at_ist=format_ist_datetime(),
+            company_status=initial_status,
+        )
+    except Exception:
+        pass
 
-    # 7. Create tracked session & JWT access token
+    # 7. If manual approval is enabled, do not issue an active business session until approved
+    if initial_status == "PENDING_REVIEW":
+        return TokenResponse(
+            access_token="",
+            token_type="bearer",
+            role=primary_admin.role,
+            user_id=primary_admin.id,
+            full_name=primary_admin.full_name,
+            email=primary_admin.email,
+            phone=primary_admin.phone,
+            business_id=new_company.id,
+            company_name=new_company.name,
+            company_code=new_company.code,
+            is_primary_admin=True,
+            access_start_time=primary_admin.access_start_time,
+            access_end_time=primary_admin.access_end_time,
+            is_extended=False,
+            server_time_ist=format_ist_datetime(),
+        )
+
+    # 8. Create tracked session & JWT access token
     session_id = _create_user_session(db, primary_admin, request)
     token_payload = {
         "sub": str(primary_admin.id),
@@ -681,7 +727,7 @@ def register_company(
 @router.get("/companies", summary="List registered companies")
 def list_companies(db: Session = Depends(get_db)):
     """Returns active company names and codes for suggestions."""
-    comps = db.query(Company).filter(Company.status == "Active").order_by(Company.name.asc()).all()
+    comps = db.query(Company).filter(Company.status.in_(["Active", "ACTIVE"])).order_by(Company.name.asc()).all()
     return [{"id": c.id, "name": c.name, "code": c.code} for c in comps]
 
 

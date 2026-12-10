@@ -144,6 +144,11 @@ def ensure_multi_tenant_schema(engine: Engine) -> int:
         ("smtp_from_name", "VARCHAR(120)"),
         ("smtp_tls", "BOOLEAN"),
     ]
+    company_approval_columns = [
+        ("reviewed_at", "TIMESTAMP"),
+        ("reviewed_by_id", "INTEGER"),
+        ("rejection_reason", "TEXT"),
+    ]
     with engine.connect() as conn:
         for col_name, col_def in platform_notification_columns:
             try:
@@ -154,6 +159,12 @@ def ensure_multi_tenant_schema(engine: Engine) -> int:
         for col_name, col_def in platform_notif_settings_columns:
             try:
                 conn.execute(text(f"ALTER TABLE platform_notification_settings ADD COLUMN {col_name} {col_def};"))
+                conn.commit()
+            except Exception:
+                conn.rollback()
+        for col_name, col_def in company_approval_columns:
+            try:
+                conn.execute(text(f"ALTER TABLE companies ADD COLUMN {col_name} {col_def};"))
                 conn.commit()
             except Exception:
                 conn.rollback()

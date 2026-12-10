@@ -1609,18 +1609,44 @@ export class ApiClient {
 
   async getPlatformCompanyDirectory(params: {
     search?: string;
-    status?: 'Active' | 'Suspended' | '';
+    status?: 'Active' | 'ACTIVE' | 'Suspended' | 'SUSPENDED' | 'PENDING_REVIEW' | 'REJECTED' | '';
+    date_from?: string;
+    date_to?: string;
     page?: number;
     page_size?: number;
   }): Promise<PaginatedResponse<PlatformCompanyDirectoryItem>> {
     const qs = new URLSearchParams();
     if (params.search) qs.set('search', params.search);
     if (params.status) qs.set('status', params.status);
+    if (params.date_from) qs.set('date_from', params.date_from);
+    if (params.date_to) qs.set('date_to', params.date_to);
     qs.set('page', String(params.page || 1));
     qs.set('page_size', String(params.page_size || 20));
     return await this.platformFetch<PaginatedResponse<PlatformCompanyDirectoryItem>>(
       `/platform/companies/directory?${qs.toString()}`
     );
+  }
+
+  async approvePlatformCompany(
+    companyId: number,
+    confirm_password: string,
+    reason?: string
+  ): Promise<{ id: number; code: string; name: string; status: string }> {
+    return await this.platformFetch(`/platform/companies/${companyId}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ confirm_password, reason }),
+    });
+  }
+
+  async rejectPlatformCompany(
+    companyId: number,
+    reason: string,
+    confirm_password: string
+  ): Promise<{ id: number; code: string; name: string; status: string; rejection_reason?: string }> {
+    return await this.platformFetch(`/platform/companies/${companyId}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ reason, confirm_password }),
+    });
   }
 
   async suspendPlatformCompany(
@@ -1940,7 +1966,13 @@ export interface PlatformCompanyDirectoryItem {
   code: string;
   name: string;
   status: string;
+  city?: string | null;
+  state?: string | null;
+  owner_name?: string | null;
+  owner_email?: string | null;
   suspension_reason?: string | null;
+  rejection_reason?: string | null;
+  reviewed_at?: string | null;
   registered_users: number;
   last_activity_at?: string | null;
   created_at: string;

@@ -437,7 +437,10 @@ class NotificationService:
             ist_now = format_ist_datetime()
 
             msg = MIMEMultipart("alternative")
-            msg["Subject"] = f"[BandhSetu {subject_tag}] {title}"
+            if severity == "COMPANY_REG":
+                msg["Subject"] = f"[BandhSetu] New Company Registration – {title}"
+            else:
+                msg["Subject"] = f"[BandhSetu {subject_tag}] {title}"
             msg["From"] = f"{cfg['from_name']} <{cfg['from_email']}>"
             msg["To"] = to_email
 
@@ -479,3 +482,75 @@ class NotificationService:
         except Exception as exc:
             logger.warning(f"Gmail SMTP delivery failed: {type(exc).__name__}")
             return False, _sanitize_smtp_error(f"{type(exc).__name__}: {str(exc)[:200]}")
+
+    @classmethod
+    def notify_company_registration(
+        cls,
+        *,
+        company_id: int,
+        company_code: str,
+        company_name: str,
+        owner_name: str,
+        owner_email: str,
+        registered_at_ist: str,
+        company_status: str,
+    ) -> None:
+        """
+        Notify Platform Owner(s) asynchronously when a new company registers.
+        Subject: [BandhSetu] New Company Registration – {Company Name}
+        Never blocks or fails company registration if SMTP fails.
+        """
+        message = (
+            f"Company Name: {company_name} | "
+            f"Company ID: {company_code} (#{company_id}) | "
+            f"Owner: {owner_name} ({owner_email}) | "
+            f"Registered (IST): {registered_at_ist} | "
+            f"Status: {company_status}"
+        )
+        cls.notify_event_async(
+            notification_type="COMPANY_REGISTRATION",
+            event_key=f"company_reg:{company_id}",
+            severity="COMPANY_REG",
+            title=company_name,
+            sanitized_message=message,
+        )
+
+    @classmethod
+    def notify_company_owner_status(
+        cls,
+        *,
+        company_name: str,
+        company_code: str,
+        owner_email: Optional[str],
+        status_label: str,
+        reason: Optional[str] = None,
+    ) -> None:
+        """Optionally notify the company owner when approved, suspended, or rejected."""
+        if not owner_email or "@" not in owner_email:
+            return
+
+        def _send():
+            db = SessionLocal()
+            try:
+                cfg = cls.get_or_create_settings(db)
+                smtp_cfg = cls.resolve_smtp_config(db)
+                if not cfg.email_enabled or not smtp_cfg["configured"]:
+                    return
+                reason_txt = f" Reason: {reason}" if reason else ""
+                cls._send_smtp_alert_email(
+                    owner_email.strip().lower(),
+                    "INFO" if status_label == "ACTIVE" else "WARNING",
+                    f"Company Account {status_label}: {company_name} ({company_code})",
+                    f"Your BandhSetu company '{company_name}' ({company_code}) status is now {status_label}.{reason_txt}",
+                    notification_type="COMPANY_STATUS",
+                    smtp_cfg=smtp_cfg,
+                )
+            except Exception as exc:
+                logger.warning(f"Company owner status email notice: {type(exc).__name__}")
+            finally:
+                db.close()
+
+        if os.environ.get("TESTING") == "1":
+            _send()
+        else:
+            _async_executor.submit(_send)

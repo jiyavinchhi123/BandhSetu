@@ -34,6 +34,7 @@ from app.api.deps import (
 from app.services.email_service import EmailService
 from app.services.access_control_service import access_control_service
 from app.schemas.platform import (
+    CompanyApproveRequest,
     CompanyStatusActionRequest,
     PlatformInvitationCreateRequest,
     PlatformInvitationResponse,
@@ -615,23 +616,50 @@ def get_companies_metadata(
 @router.get("/companies/directory", summary="Paginated & Searchable Company Directory (companies:metadata)")
 def get_company_directory(
     search: Optional[str] = None,
-    status_filter: Optional[str] = Query(None, alias="status", pattern="^(Active|Suspended)$"),
+    status_filter: Optional[str] = Query(
+        None,
+        alias="status",
+        pattern="^(Active|ACTIVE|Suspended|SUSPENDED|PENDING_REVIEW|REJECTED)$",
+    ),
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     _plat_user: PlatformUser = Depends(require_platform_permission("companies:metadata")),
     db: Session = Depends(get_db),
 ):
-    """Returns paginated, non-sensitive company directory metadata with search, status filter, and last activity."""
+    """Returns paginated, non-sensitive company directory metadata with search, status/date filters, and owner info."""
     q = db.query(Company).filter(Company.is_deleted == False)
     if search:
         s = f"%{search.strip()}%"
-        q = q.filter(Company.name.ilike(s) | Company.code.ilike(s))
+        q = q.filter(Company.name.ilike(s) | Company.code.ilike(s) | Company.email.ilike(s))
     if status_filter:
-        q = q.filter(Company.status == status_filter)
-    q = q.order_by(Company.id.asc())
+        sf_up = status_filter.upper()
+        if sf_up == "ACTIVE":
+            q = q.filter(Company.status.in_(["Active", "ACTIVE"]))
+        elif sf_up == "SUSPENDED":
+            q = q.filter(Company.status.in_(["Suspended", "SUSPENDED"]))
+        else:
+            q = q.filter(Company.status == sf_up)
+    if date_from:
+        try:
+            q = q.filter(Company.created_at >= datetime.fromisoformat(date_from.strip()))
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid date_from ISO format.")
+    if date_to:
+        try:
+            dt_to = datetime.fromisoformat(date_to.strip())
+            if len(date_to.strip()) == 10:
+                dt_to = dt_to + timedelta(days=1)
+            q = q.filter(Company.created_at <= dt_to)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid date_to ISO format.")
+
+    q = q.order_by(Company.id.desc())
 
     pg = paginate_query(q, page=page, page_size=page_size, max_page_size=100)
     comp_ids = [c.id for c in pg["items"]]
+    owner_ids = [c.owner_admin_id for c in pg["items"] if c.owner_admin_id]
 
     user_stats = {}
     if comp_ids:
@@ -644,13 +672,24 @@ def get_company_directory(
         for bid, cnt, last_act in rows:
             user_stats[bid] = (int(cnt), last_act)
 
+    owners_map = {}
+    if owner_ids:
+        for u in db.query(User).filter(User.id.in_(owner_ids)).all():
+            owners_map[u.id] = u
+
     pg["items"] = [
         {
             "id": c.id,
             "code": c.code,
             "name": c.name,
             "status": c.status,
+            "city": c.city,
+            "state": c.state,
+            "owner_name": owners_map[c.owner_admin_id].full_name if c.owner_admin_id in owners_map else None,
+            "owner_email": (owners_map[c.owner_admin_id].email if c.owner_admin_id in owners_map else c.email),
             "suspension_reason": c.suspension_reason,
+            "rejection_reason": c.rejection_reason,
+            "reviewed_at": c.reviewed_at,
             "registered_users": user_stats.get(c.id, (0, None))[0],
             "last_activity_at": user_stats.get(c.id, (0, None))[1],
             "created_at": c.created_at,
@@ -658,6 +697,146 @@ def get_company_directory(
         for c in pg["items"]
     ]
     return pg
+
+
+def _revoke_company_sessions(db: Session, company_id: int, now_utc: datetime, reason_code: str) -> None:
+    comp_user_ids = [uid for (uid,) in db.query(User.id).filter(User.business_id == company_id).all()]
+    if comp_user_ids:
+        db.query(UserSession).filter(
+            UserSession.user_id.in_(comp_user_ids),
+            UserSession.is_active == True,
+        ).update(
+            {
+                UserSession.is_active: False,
+                UserSession.revoked_at: now_utc,
+                UserSession.revoke_reason: reason_code,
+            },
+            synchronize_session=False,
+        )
+        db.query(User).filter(User.id.in_(comp_user_ids)).update(
+            {User.token_version: User.token_version + 1},
+            synchronize_session=False,
+        )
+
+
+def _get_company_owner_email(db: Session, company: Company) -> Optional[str]:
+    if company.owner_admin_id:
+        u = db.query(User).filter(User.id == company.owner_admin_id).first()
+        if u and u.email:
+            return u.email
+    return company.email
+
+
+@router.post(
+    "/companies/{company_id}/approve",
+    summary="Approve Pending Company Registration (PLATFORM_OWNER Only)",
+    dependencies=[Depends(rate_limit(max_requests=15, window_seconds=60))],
+)
+def approve_company(
+    company_id: int,
+    req: CompanyApproveRequest,
+    request: Request,
+    owner: PlatformUser = Depends(require_platform_owner),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(req.confirm_password, owner.hashed_password):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Owner password confirmation.")
+
+    company = db.query(Company).filter(Company.id == company_id, Company.is_deleted == False).first()
+    if not company:
+        raise HTTPException(status_code=404, detail="Company not found.")
+    if company.status in ("Active", "ACTIVE"):
+        raise HTTPException(status_code=409, detail="Company is already active.")
+
+    now_utc = datetime.utcnow()
+    company.status = "ACTIVE"
+    company.reviewed_at = now_utc
+    company.reviewed_by_id = owner.id
+    company.rejection_reason = None
+    company.suspension_reason = None
+    company.suspended_at = None
+    company.suspended_by_id = None
+
+    client_ip = request.client.host if request.client else "unknown"
+    note = (req.reason or "Approved by Platform Owner").strip()
+    access_control_service.log_audit(
+        db=db,
+        action="COMPANY_APPROVED",
+        user_email=owner.email,
+        user_role=owner.role,
+        ip_address=client_ip,
+        details=f"Owner {owner.email} approved company {company.code} ({company.name}). Note: {note}",
+        business_id=0,
+    )
+    db.commit()
+
+    try:
+        from app.services.notification_service import NotificationService
+        NotificationService.notify_company_owner_status(
+            company_name=company.name,
+            company_code=company.code,
+            owner_email=_get_company_owner_email(db, company),
+            status_label="ACTIVE",
+            reason=req.reason,
+        )
+    except Exception:
+        pass
+
+    return {"id": company.id, "code": company.code, "name": company.name, "status": company.status}
+
+
+@router.post(
+    "/companies/{company_id}/reject",
+    summary="Reject Company Registration (PLATFORM_OWNER Only)",
+    dependencies=[Depends(rate_limit(max_requests=15, window_seconds=60))],
+)
+def reject_company(
+    company_id: int,
+    req: CompanyStatusActionRequest,
+    request: Request,
+    owner: PlatformUser = Depends(require_platform_owner),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(req.confirm_password, owner.hashed_password):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Owner password confirmation.")
+
+    company = db.query(Company).filter(Company.id == company_id, Company.is_deleted == False).first()
+    if not company:
+        raise HTTPException(status_code=404, detail="Company not found.")
+
+    now_utc = datetime.utcnow()
+    company.status = "REJECTED"
+    company.rejection_reason = req.reason.strip()
+    company.reviewed_at = now_utc
+    company.reviewed_by_id = owner.id
+
+    _revoke_company_sessions(db, company_id, now_utc, "COMPANY_REJECTED")
+
+    client_ip = request.client.host if request.client else "unknown"
+    access_control_service.log_audit(
+        db=db,
+        action="COMPANY_REJECTED",
+        user_email=owner.email,
+        user_role=owner.role,
+        ip_address=client_ip,
+        details=f"Owner {owner.email} rejected company {company.code} ({company.name}). Reason: {company.rejection_reason}",
+        business_id=0,
+    )
+    db.commit()
+
+    try:
+        from app.services.notification_service import NotificationService
+        NotificationService.notify_company_owner_status(
+            company_name=company.name,
+            company_code=company.code,
+            owner_email=_get_company_owner_email(db, company),
+            status_label="REJECTED",
+            reason=company.rejection_reason,
+        )
+    except Exception:
+        pass
+
+    return {"id": company.id, "code": company.code, "name": company.name, "status": company.status, "rejection_reason": company.rejection_reason}
 
 
 @router.post(
@@ -681,33 +860,16 @@ def suspend_company(
     company = db.query(Company).filter(Company.id == company_id, Company.is_deleted == False).first()
     if not company:
         raise HTTPException(status_code=404, detail="Company not found.")
-    if company.status == "Suspended":
+    if company.status in ("Suspended", "SUSPENDED"):
         raise HTTPException(status_code=409, detail="Company is already suspended.")
 
     now_utc = datetime.utcnow()
-    company.status = "Suspended"
+    company.status = "SUSPENDED"
     company.suspension_reason = req.reason.strip()
     company.suspended_at = now_utc
     company.suspended_by_id = owner.id
 
-    # Immediately revoke all active company user sessions and bump token_version
-    comp_user_ids = [uid for (uid,) in db.query(User.id).filter(User.business_id == company_id).all()]
-    if comp_user_ids:
-        db.query(UserSession).filter(
-            UserSession.user_id.in_(comp_user_ids),
-            UserSession.is_active == True,
-        ).update(
-            {
-                UserSession.is_active: False,
-                UserSession.revoked_at: now_utc,
-                UserSession.revoke_reason: "COMPANY_SUSPENDED",
-            },
-            synchronize_session=False,
-        )
-        db.query(User).filter(User.id.in_(comp_user_ids)).update(
-            {User.token_version: User.token_version + 1},
-            synchronize_session=False,
-        )
+    _revoke_company_sessions(db, company_id, now_utc, "COMPANY_SUSPENDED")
 
     client_ip = request.client.host if request.client else "unknown"
     access_control_service.log_audit(
@@ -720,6 +882,19 @@ def suspend_company(
         business_id=0,
     )
     db.commit()
+
+    try:
+        from app.services.notification_service import NotificationService
+        NotificationService.notify_company_owner_status(
+            company_name=company.name,
+            company_code=company.code,
+            owner_email=_get_company_owner_email(db, company),
+            status_label="SUSPENDED",
+            reason=company.suspension_reason,
+        )
+    except Exception:
+        pass
+
     return {
         "id": company.id,
         "code": company.code,
@@ -750,10 +925,10 @@ def reactivate_company(
     company = db.query(Company).filter(Company.id == company_id, Company.is_deleted == False).first()
     if not company:
         raise HTTPException(status_code=404, detail="Company not found.")
-    if company.status == "Active":
+    if company.status in ("Active", "ACTIVE"):
         raise HTTPException(status_code=409, detail="Company is already active.")
 
-    company.status = "Active"
+    company.status = "ACTIVE"
     company.suspension_reason = None
     company.suspended_at = None
     company.suspended_by_id = None

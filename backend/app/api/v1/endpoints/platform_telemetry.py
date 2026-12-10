@@ -73,7 +73,7 @@ def get_platform_overview(
 
     active_companies = (
         db.query(Company)
-        .filter(Company.status == "Active", Company.is_deleted == False)
+        .filter(Company.status.in_(["Active", "ACTIVE"]), Company.is_deleted == False)
         .count()
     )
 
@@ -515,7 +515,7 @@ def get_platform_usage_analytics(
 
     active_companies = (
         db.query(Company)
-        .filter(Company.status == "Active", Company.is_deleted == False)
+        .filter(Company.status.in_(["Active", "ACTIVE"]), Company.is_deleted == False)
         .count()
     )
 
@@ -541,8 +541,8 @@ def get_platform_saas_overview(
     """
     now_utc = datetime.utcnow()
     total_companies = db.query(Company).filter(Company.is_deleted == False).count()
-    active_companies = db.query(Company).filter(Company.status == "Active", Company.is_deleted == False).count()
-    suspended_companies = db.query(Company).filter(Company.status == "Suspended", Company.is_deleted == False).count()
+    active_companies = db.query(Company).filter(Company.status.in_(["Active", "ACTIVE"]), Company.is_deleted == False).count()
+    suspended_companies = db.query(Company).filter(Company.status.in_(["Suspended", "SUSPENDED"]), Company.is_deleted == False).count()
 
     total_registered_users = db.query(User).count()
     dau_24h = db.query(User).filter(User.last_login_at >= now_utc - timedelta(days=1)).count()

@@ -98,3 +98,8 @@ class PlatformUserUpdateRequest(BaseModel):
 class CompanyStatusActionRequest(BaseModel):
     reason: str = Field(..., min_length=5, max_length=500)
     confirm_password: str = Field(..., min_length=6)
+
+
+class CompanyApproveRequest(BaseModel):
+    confirm_password: str = Field(..., min_length=6)
+    reason: Optional[str] = Field(None, max_length=500)

@@ -179,7 +179,7 @@ def test_company_directory_saas_overview_and_suspension_revokes_existing_session
             headers={"Authorization": f"Bearer {owner_tok}"},
         )
         assert s_res.status_code == 200
-        assert s_res.json()["status"] == "Suspended"
+        assert s_res.json()["status"].upper() == "SUSPENDED"
 
         # Existing tenant session is immediately rejected
         blocked = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tenant_tok}"})
@@ -192,7 +192,7 @@ def test_company_directory_saas_overview_and_suspension_revokes_existing_session
             headers={"Authorization": f"Bearer {owner_tok}"},
         )
         assert r_res.status_code == 200
-        assert r_res.json()["status"] == "Active"
+        assert r_res.json()["status"].upper() == "ACTIVE"
 
         t_relogin = client.post(
             "/api/v1/auth/login",
