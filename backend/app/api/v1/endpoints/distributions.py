@@ -6,6 +6,7 @@ from app.database.session import get_db
 from app.models.user import User
 from app.api.deps import get_current_user, require_admin
 from app.services.distribution_service import DistributionService
+from app.services.access_control_service import access_control_service
 from app.core.idempotency import idempotency_engine
 from app.schemas.distribution import (
     WorkDistributionCreate,
@@ -210,11 +211,49 @@ def reverse_transaction(
     Never permanently deletes any record; marks original as reversed
     and posts an auditable compensating adjustment transaction.
     """
+    from app.models.material_transaction import MaterialTransaction
+    biz_id = current_user.business_id or 1
+    txn = db.query(MaterialTransaction).filter(
+        MaterialTransaction.id == txn_id,
+        MaterialTransaction.business_id == biz_id
+    ).first()
+    if not txn:
+        raise HTTPException(status_code=404, detail="Material transaction not found in your company.")
+
     return DistributionService.reverse_transaction(
         db=db,
         txn_id=txn_id,
         req=req,
         user_id=current_user.id,
         user_name=current_user.full_name,
+    )
+
+
+@router.put("/{record_id}", summary="Direct Distribution Editing Prohibited")
+@router.patch("/{record_id}", summary="Direct Distribution Editing Prohibited")
+@router.delete("/{record_id}", summary="Distribution Deletion Prohibited")
+@router.put("/returns/{record_id}", summary="Direct Return Editing Prohibited")
+@router.patch("/returns/{record_id}", summary="Direct Return Editing Prohibited")
+@router.delete("/returns/{record_id}", summary="Return Deletion Prohibited")
+def block_production_record_mutation(
+    record_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Preserves old work distribution and return records by prohibiting direct edits or deletions."""
+    client_ip = request.client.host if request.client else "unknown"
+    access_control_service.log_audit(
+        db=db,
+        action="PRODUCTION_RECORD_TAMPER_BLOCKED",
+        user_id=current_user.id,
+        user_email=current_user.email,
+        user_role=current_user.role,
+        ip_address=client_ip,
+        details=f"Blocked attempt to edit or delete historical production record #{record_id}."
+    )
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Historical work distribution and return records are immutable and cannot be edited or deleted. Use an auditable reversal entry instead."
     )
 

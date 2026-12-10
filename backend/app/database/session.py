@@ -20,6 +20,11 @@ engine_kwargs = {
 }
 
 if db_url.startswith("sqlite"):
+    if settings.ENVIRONMENT.lower() == "production":
+        logger.critical(
+            "PRODUCTION SECURITY WARNING: SQLite is active in production mode. "
+            "Configure PostgreSQL (DATABASE_URL=postgresql://...) for multi-company production workloads."
+        )
     connect_args["check_same_thread"] = False
     connect_args["timeout"] = 60.0  # Python sqlite3 driver timeout in seconds
 else:
@@ -33,6 +38,11 @@ else:
     connect_args["keepalives_idle"] = 30
     connect_args["keepalives_interval"] = 10
     connect_args["keepalives_count"] = 5
+    if "supabase" in db_url and "sslmode=" not in db_url:
+        connect_args["sslmode"] = "require"
+    if ":6543" in db_url or "pooler.supabase.com" in db_url:
+        # Disable psycopg3 server-side prepared statements for PgBouncer transaction pooling
+        connect_args["prepare_threshold"] = None
 
 engine = create_engine(
     db_url,

@@ -147,3 +147,67 @@ def test_production_data_preservation():
         assert admin is not None
     finally:
         db.close()
+
+
+def test_database_constraints_and_cross_company_triggers():
+    """Verifies DB-level constraints block invalid quantities and cross-company inserts."""
+    from app.database.indexes import ensure_database_constraints
+    ensure_database_constraints(engine)
+
+    db = SessionLocal()
+    try:
+        # 1. Negative pending_pieces on workers must be blocked at DB trigger level
+        with pytest.raises(Exception):
+            db.execute(text(
+                "INSERT INTO workers (business_id, serial_number, full_name, phone, town, status, pending_pieces, payable_balance, total_earned, version, created_at, updated_at) "
+                "VALUES (1, 'TRG-NEG-1', 'Invalid Worker', '+919999999990', 'Town', 'Active', -5, 0, 0, 1, datetime('now'), datetime('now'));"
+            ))
+            db.commit()
+        db.rollback()
+
+        # 2. Cross-company payment_record referencing Worker #1 (business_id=1) with business_id=2 must be blocked
+        with pytest.raises(Exception):
+            db.execute(text(
+                "INSERT INTO payment_records (business_id, worker_id, payment_type, amount, payment_mode, disbursed_by_name, payment_date, created_at) "
+                "VALUES (2, 1, 'Wage Payout', 100.0, 'Cash', 'Admin', date('now'), datetime('now'));"
+            ))
+            db.commit()
+        db.rollback()
+    finally:
+        db.close()
+
+
+def test_pitr_checkpoint_and_restore():
+    """Verifies Point-in-Time Recovery checkpointing and staging restoration."""
+    cp = BackupService.create_pitr_checkpoint(label="TEST_PITR")
+    assert cp["backup_id"].startswith("BS_BKP_")
+
+    staging_file = Path("backend/encrypted_backups") / f"pitr_test_{cp['backup_id']}.db"
+    try:
+        res = BackupService.restore_to_point_in_time(
+            target_timestamp_utc=cp["timestamp_utc"],
+            output_path=staging_file,
+        )
+        assert res["status"] == "RESTORED_TO_STAGING"
+        assert res["integrity_verified"] is True
+        assert staging_file.exists()
+    finally:
+        if staging_file.exists():
+            staging_file.unlink()
+
+
+def test_backup_failure_monitoring_and_alerting():
+    """Verifies backup failure recording surfaces critical alerts and clears on recovery."""
+    BackupService.record_backup_failure("Simulated disk full error", backup_type="TEST_FAILURE")
+    health_err = BackupService.get_backup_health_status()
+    assert health_err["alert"] is True
+    assert health_err["status"] == "ALERT_BACKUP_FAILURE"
+    assert health_err["consecutive_failures"] >= 1
+    assert "Simulated disk full error" in (health_err["last_failure"] or "")
+
+    # Clear failure and verify status returns healthy
+    BackupService.clear_backup_failure()
+    health_ok = BackupService.get_backup_health_status()
+    assert health_ok["consecutive_failures"] == 0
+    assert health_ok["status"] in ("HEALTHY", "ALERT_STALE_BACKUP")
+

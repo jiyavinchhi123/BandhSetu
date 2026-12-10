@@ -37,10 +37,16 @@ class MoneyTransactionResponse(BaseModel):
     running_balance: float
     payment_mode: Optional[str] = None
     reference_no: Optional[str] = None
+    recorded_by_id: Optional[int] = None
     recorded_by_name: str
     remarks: Optional[str] = None
     is_reversed: bool
     reversal_reason: Optional[str] = None
+    reversal_ref_code: Optional[str] = None
+    reversed_by_id: Optional[int] = None
+    reversed_by_name: Optional[str] = None
+    reversed_at: Optional[datetime] = None
+    corrected_from_code: Optional[str] = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -60,3 +66,11 @@ class MoneyLedgerSummary(BaseModel):
 class FinancialReversalRequest(BaseModel):
     reason: str = Field(..., min_length=4, json_schema_extra={"example": "Reversing incorrect bank transfer entry"})
     notes: Optional[str] = None
+
+
+class FinancialCorrectionRequest(BaseModel):
+    reason: str = Field(..., min_length=4, description="Audit reason for correcting this entry")
+    corrected_amount: float = Field(..., gt=0, description="New corrected amount in INR")
+    payment_mode: Optional[str] = None
+    reference_no: Optional[str] = None
+    remarks: Optional[str] = None

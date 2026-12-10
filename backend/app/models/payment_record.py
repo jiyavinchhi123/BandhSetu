@@ -16,6 +16,7 @@ class PaymentRecord(Base):
     amount = Column(Numeric(12, 2), nullable=False)
     payment_mode = Column(String(50), default="Cash", nullable=False)  # "Cash", "Bank Transfer", "UPI"
     reference_no = Column(String(100), nullable=True)
+    disbursed_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     disbursed_by_name = Column(String(100), default="Admin", nullable=False)
     payment_date = Column(Date, default=date.today, nullable=False)
     notes = Column(Text, nullable=True)

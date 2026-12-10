@@ -1,0 +1,137 @@
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ShieldCheck, Lock, Mail, KeyRound, AlertCircle } from 'lucide-react';
+import { Card, Button, Input } from '../components/ui';
+import { usePlatformAuth } from '../context/PlatformAuthContext';
+
+export const DevConsoleLogin: React.FC = () => {
+  const navigate = useNavigate();
+  const { loginStep1, verifyMfaStep2 } = usePlatformAuth();
+
+  const [step, setStep] = useState<'credentials' | 'mfa'>('credentials');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [challengeToken, setChallengeToken] = useState('');
+  const [maskedRecipient, setMaskedRecipient] = useState('');
+  const [devCodeHint, setDevCodeHint] = useState<string | null>(null);
+  const [mfaCode, setMfaCode] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleCredentialsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setIsLoading(true);
+    try {
+      const res = await loginStep1(email.trim(), password);
+      setChallengeToken(res.challenge_token);
+      setMaskedRecipient(res.masked_recipient);
+      setDevCodeHint(res.dev_mfa_code || null);
+      setStep('mfa');
+    } catch (err: any) {
+      setError(err.message || 'Invalid platform credentials.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleMfaSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setIsLoading(true);
+    try {
+      await verifyMfaStep2(challengeToken, mfaCode.trim());
+      navigate('/dev-console', { replace: true });
+    } catch (err: any) {
+      setError(err.message || 'MFA verification failed.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#FFF9F6] flex items-center justify-center p-4">
+      <div className="w-full max-w-md">
+        <Card className="p-6 sm:p-8 border-[#F0E1E1] shadow-sm">
+          <div className="flex items-center gap-3 pb-4 border-b border-[#F0E1E1] mb-6">
+            <div className="w-11 h-11 rounded-2xl bg-[#FCEDEC] text-[#A20D38] flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="font-serif text-xl font-bold text-[#30232A]">BandhSetu Dev Console</h1>
+              <p className="text-xs text-[#786773]">Internal Platform Monitoring • Mandatory MFA</p>
+            </div>
+          </div>
+
+          {error && (
+            <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {step === 'credentials' ? (
+            <form onSubmit={handleCredentialsSubmit} className="space-y-4">
+              <Input
+                label="Platform Email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="owner@bandhsetu.internal"
+                leftIcon={<Mail className="w-4 h-4" />}
+                required
+              />
+              <Input
+                label="Password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter platform password"
+                leftIcon={<Lock className="w-4 h-4" />}
+                required
+              />
+              <Button type="submit" className="w-full" isLoading={isLoading}>
+                Continue to MFA Verification
+              </Button>
+            </form>
+          ) : (
+            <form onSubmit={handleMfaSubmit} className="space-y-4">
+              <div className="p-3 rounded-xl bg-[#FCEDEC]/60 border border-[#F0E1E1] text-xs text-[#30232A]">
+                A 6-digit verification code has been sent to <strong>{maskedRecipient}</strong>.
+                {devCodeHint && (
+                  <p className="mt-1 font-mono text-[#A20D38] font-bold">Dev MFA Code: {devCodeHint}</p>
+                )}
+              </div>
+              <Input
+                label="6-Digit MFA Code"
+                type="text"
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value)}
+                placeholder="Enter 6-digit code"
+                leftIcon={<KeyRound className="w-4 h-4" />}
+                required
+              />
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => {
+                    setStep('credentials');
+                    setMfaCode('');
+                    setError(null);
+                  }}
+                >
+                  Back
+                </Button>
+                <Button type="submit" className="flex-1" isLoading={isLoading}>
+                  Verify & Enter Console
+                </Button>
+              </div>
+            </form>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+};

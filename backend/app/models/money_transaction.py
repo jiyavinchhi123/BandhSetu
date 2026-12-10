@@ -37,6 +37,10 @@ class MoneyTransaction(Base):
     is_reversed = Column(Boolean, default=False, nullable=False)
     reversal_reason = Column(Text, nullable=True)
     reversal_ref_code = Column(String(50), nullable=True)
+    reversed_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reversed_by_name = Column(String(100), nullable=True)
+    reversed_at = Column(DateTime, nullable=True)
+    corrected_from_code = Column(String(50), nullable=True)
 
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 

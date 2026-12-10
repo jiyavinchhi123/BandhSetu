@@ -105,19 +105,17 @@ class EmailService:
 </html>"""
 
     @classmethod
-    def send_otp_email(
+    def _dispatch_email(
         cls,
         to_email: str,
-        recipient_name: str,
-        otp: str
+        subject: str,
+        text_content: str,
+        html_content: str,
+        log_context: str = "",
     ) -> Dict[str, Any]:
-        """
-        Dispatches an OTP verification code via SMTP email.
-        If SMTP credentials are not yet configured in .env, cleanly logs to system logger.
-        """
+        """Shared SMTP / fallback-logger email dispatcher."""
         clean_email = to_email.strip().lower()
         masked = cls.mask_email(clean_email)
-        subject = f"{otp} is your BandhSetu password reset code"
 
         smtp_user = settings.SMTP_USER or os.getenv("SMTP_USER")
         smtp_password = settings.SMTP_PASSWORD or os.getenv("SMTP_PASSWORD")
@@ -126,24 +124,12 @@ class EmailService:
         from_email = settings.SMTP_FROM_EMAIL or smtp_user or "no-reply@bandhsetu.internal"
         from_name = settings.SMTP_FROM_NAME or "BandhSetu Security"
 
-        # If live SMTP credentials are configured, send live email!
         if smtp_user and smtp_password:
             try:
                 msg = MIMEMultipart("alternative")
                 msg["Subject"] = subject
                 msg["From"] = f"{from_name} <{from_email}>"
                 msg["To"] = clean_email
-
-                # Plain text version
-                text_content = (
-                    f"Hello {recipient_name},\n\n"
-                    f"Your BandhSetu password reset verification code is: {otp}\n\n"
-                    f"This code is valid for 5 minutes. Never share this code with anyone.\n"
-                    f"All existing login sessions will be invalidated after password reset.\n\n"
-                    f"© 2026 BandhSetu — Smarter Bandhej Management"
-                )
-                html_content = cls.generate_otp_html(recipient_name, otp)
-
                 msg.attach(MIMEText(text_content, "plain"))
                 msg.attach(MIMEText(html_content, "html"))
 
@@ -158,30 +144,121 @@ class EmailService:
                         server.login(smtp_user, smtp_password)
                         server.send_message(msg)
 
-                logger.info(f"[Email Gateway] Live OTP email delivered successfully to {masked}")
-                return {
-                    "delivered": True,
-                    "provider": "smtp",
-                    "masked_email": masked,
-                    "live": True
-                }
-
+                logger.info(f"[Email Gateway] Live email ({subject}) delivered to {masked}")
+                return {"delivered": True, "provider": "smtp", "masked_email": masked, "live": True}
             except Exception as e:
                 logger.error(f"[Email Gateway] Live SMTP email dispatch failed: {e}. Falling back to dev logger.")
 
-        # Development / Fallback logging
-        logger.info(f"============================================================")
-        logger.info(f"[EMAIL GATEWAY] Delivering OTP email to {masked} ({clean_email}):")
-        logger.info(f"               Recipient: {recipient_name}")
-        logger.info(f"               OTP CODE : {otp} (Valid for 5 minutes)")
-        logger.info(f"============================================================")
+        logger.info(f"[EMAIL GATEWAY] -> {masked}: {subject} {log_context}")
+        return {"delivered": True, "provider": "system_logger", "masked_email": masked, "live": False}
 
-        return {
-            "delivered": True,
-            "provider": "system_logger",
-            "masked_email": masked,
-            "live": False
-        }
+    @classmethod
+    def send_otp_email(
+        cls,
+        to_email: str,
+        recipient_name: str,
+        otp: str,
+        purpose_label: str = "password reset",
+    ) -> Dict[str, Any]:
+        """Dispatches an OTP verification code via SMTP email or dev logger."""
+        subject = f"{otp} is your BandhSetu {purpose_label} code"
+        text_content = (
+            f"Hello {recipient_name},\n\n"
+            f"Your BandhSetu {purpose_label} verification code is: {otp}\n\n"
+            f"This code is valid for 5 minutes. Never share this code with anyone.\n"
+            f"© 2026 BandhSetu — Smarter Bandhej Management"
+        )
+        html_content = cls.generate_otp_html(recipient_name, otp)
+        return cls._dispatch_email(
+            to_email=to_email,
+            subject=subject,
+            text_content=text_content,
+            html_content=html_content,
+            log_context=f"[OTP={otp}]",
+        )
+
+    @classmethod
+    def send_security_alert_email(
+        cls,
+        to_email: str,
+        recipient_name: str,
+        alert_title: str,
+        alert_message: str,
+        ip_address: str = "unknown",
+        device_info: str = "unknown",
+        timestamp_ist: str = "",
+    ) -> Dict[str, Any]:
+        """Sends a security notification for password changes or suspicious login activity."""
+        if not to_email:
+            return {"delivered": False, "provider": "none"}
+        subject = f"Security Alert: {alert_title} — BandhSetu"
+        text_content = (
+            f"Hello {recipient_name},\n\n"
+            f"{alert_title}\n"
+            f"{alert_message}\n\n"
+            f"IP Address: {ip_address}\n"
+            f"Device: {device_info}\n"
+            f"Time (IST): {timestamp_ist}\n\n"
+            f"If this was not you, please reset your password immediately and revoke active sessions.\n"
+            f"© 2026 BandhSetu Security"
+        )
+        html_content = (
+            f"<html><body style='font-family:sans-serif;background:#FFF9F6;padding:24px;color:#30232A;'>"
+            f"<div style='max-width:520px;margin:0 auto;background:#fff;border:1px solid #F0E1E1;border-radius:16px;padding:24px;'>"
+            f"<h2 style='color:#A20D38;margin-top:0;'>{alert_title}</h2>"
+            f"<p>Hello <strong>{recipient_name}</strong>,</p>"
+            f"<p>{alert_message}</p>"
+            f"<div style='background:#FCEDEC;border-radius:10px;padding:12px;font-size:13px;'>"
+            f"<div><strong>IP Address:</strong> {ip_address}</div>"
+            f"<div><strong>Device:</strong> {device_info}</div>"
+            f"<div><strong>Time (IST):</strong> {timestamp_ist}</div>"
+            f"</div>"
+            f"<p style='font-size:12px;color:#786773;margin-top:16px;'>If this was not you, change your password and revoke active sessions immediately.</p>"
+            f"</div></body></html>"
+        )
+        return cls._dispatch_email(
+            to_email=to_email,
+            subject=subject,
+            text_content=text_content,
+            html_content=html_content,
+            log_context=f"[IP={ip_address}, Device={device_info}]",
+        )
+
+    @classmethod
+    def send_invitation_email(
+        cls,
+        to_email: str,
+        recipient_name: str,
+        company_name: str,
+        role: str,
+        invite_token: str,
+        expires_hours: int = 48,
+    ) -> Dict[str, Any]:
+        """Sends an expiring workshop invitation email."""
+        subject = f"You are invited to join {company_name} on BandhSetu"
+        text_content = (
+            f"Hello {recipient_name},\n\n"
+            f"You have been invited to join {company_name} as a {role.upper()} on BandhSetu.\n"
+            f"Invitation Token: {invite_token}\n"
+            f"This invitation expires in {expires_hours} hours.\n"
+        )
+        html_content = (
+            f"<html><body style='font-family:sans-serif;background:#FFF9F6;padding:24px;color:#30232A;'>"
+            f"<div style='max-width:520px;margin:0 auto;background:#fff;border:1px solid #F0E1E1;border-radius:16px;padding:24px;'>"
+            f"<h2 style='color:#A20D38;margin-top:0;'>Workshop Invitation</h2>"
+            f"<p>Hello <strong>{recipient_name}</strong>,</p>"
+            f"<p>You have been invited to join <strong>{company_name}</strong> as <strong>{role.upper()}</strong>.</p>"
+            f"<div style='background:#FFF9F6;border:1px dashed #A20D38;border-radius:10px;padding:12px;font-family:monospace;word-break:break-all;'>{invite_token}</div>"
+            f"<p style='font-size:12px;color:#786773;margin-top:12px;'>This invitation expires in {expires_hours} hours.</p>"
+            f"</div></body></html>"
+        )
+        return cls._dispatch_email(
+            to_email=to_email,
+            subject=subject,
+            text_content=text_content,
+            html_content=html_content,
+            log_context=f"[Role={role}, Expires={expires_hours}h]",
+        )
 
     @classmethod
     def is_configured(cls) -> bool:

@@ -1,7 +1,9 @@
+import logging
+import secrets
 from datetime import date, datetime, timedelta
 from typing import List, Optional
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, and_
+from sqlalchemy import desc, and_, func
 from fastapi import HTTPException, status
 
 from app.database.session import atomic_transaction
@@ -16,7 +18,10 @@ from app.schemas.payment import (
     MoneyTransactionResponse,
     MoneyLedgerSummary,
     FinancialReversalRequest,
+    FinancialCorrectionRequest,
 )
+
+logger = logging.getLogger("bandhsetu.services.payment")
 
 
 class PaymentService:
@@ -28,10 +33,11 @@ class PaymentService:
         """
         today_str = date.today().strftime("%Y%m%d")
         prefix = f"FIN-{today_str}-"
-        count = db.query(MoneyTransaction).filter(
-            MoneyTransaction.transaction_code.like(f"{prefix}%")
-        ).count() + 1
-        return f"{prefix}{count:04d}"
+        max_id = db.query(func.max(MoneyTransaction.id)).scalar() or 0
+        candidate = f"{prefix}{max_id + 1:04d}"
+        if db.query(MoneyTransaction.id).filter(MoneyTransaction.transaction_code == candidate).first():
+            candidate = f"{prefix}{max_id + 1:04d}-{secrets.token_hex(2).upper()}"
+        return candidate
 
     @staticmethod
     def check_duplicate_payment(
@@ -39,19 +45,20 @@ class PaymentService:
         worker_id: int,
         amount: float,
         payment_mode: str,
-        reference_no: Optional[str] = None
+        reference_no: Optional[str] = None,
+        business_id: Optional[int] = None,
     ) -> None:
         """
-        Guards against duplicate payments:
+        Guards against duplicate payments within the company:
         1. Checks uniqueness of non-empty reference number (e.g. UPI UTR / Bank Ref).
         2. Guards against rapid accidental double-submissions (same worker, amount, mode within 30s).
         """
         if reference_no and reference_no.strip():
             ref = reference_no.strip()
-            existing_ref = db.query(PaymentRecord).filter(
-                PaymentRecord.reference_no == ref
-            ).first()
-            if existing_ref:
+            ref_q = db.query(PaymentRecord).filter(PaymentRecord.reference_no == ref)
+            if business_id is not None:
+                ref_q = ref_q.filter(PaymentRecord.business_id == business_id)
+            if ref_q.first():
                 raise HTTPException(
                     status_code=400,
                     detail=f"Payment reference number '{ref}' has already been recorded in the system. Duplicate rejected."
@@ -59,13 +66,15 @@ class PaymentService:
 
         # 30-second rapid repeat check
         recent_threshold = datetime.utcnow() - timedelta(seconds=30)
-        recent_dup = db.query(PaymentRecord).filter(
+        dup_q = db.query(PaymentRecord).filter(
             PaymentRecord.worker_id == worker_id,
             PaymentRecord.amount == amount,
             PaymentRecord.payment_mode == payment_mode,
             PaymentRecord.created_at >= recent_threshold
-        ).first()
-        if recent_dup:
+        )
+        if business_id is not None:
+            dup_q = dup_q.filter(PaymentRecord.business_id == business_id)
+        if dup_q.first():
             raise HTTPException(
                 status_code=400,
                 detail=f"Duplicate payment detected. A payment of ₹{amount:.2f} for this worker was already recorded moments ago."
@@ -99,7 +108,8 @@ class PaymentService:
             worker_id=worker.id,
             amount=data.amount,
             payment_mode=data.payment_mode,
-            reference_no=data.reference_no
+            reference_no=data.reference_no,
+            business_id=worker.business_id or business_id or 1,
         )
 
         pay_dt = data.payment_date or date.today()
@@ -116,6 +126,7 @@ class PaymentService:
                     amount=data.amount,
                     payment_mode=data.payment_mode,
                     reference_no=ref,
+                    disbursed_by_id=user_id,
                     disbursed_by_name=user_name,
                     payment_date=pay_dt,
                     notes=data.remarks,
@@ -131,6 +142,7 @@ class PaymentService:
                     },
                     synchronize_session="fetch"
                 )
+                db.refresh(worker)
 
                 # 3. Create MoneyTransaction (DEBIT: Worker takes cash/money)
                 txn_code = PaymentService.generate_money_txn_code(db)
@@ -207,7 +219,8 @@ class PaymentService:
             worker_id=worker.id,
             amount=payout_amount,
             payment_mode=data.payment_mode,
-            reference_no=data.reference_no
+            reference_no=data.reference_no,
+            business_id=worker.business_id or business_id or 1,
         )
 
         pay_dt = data.payment_date or date.today()
@@ -224,6 +237,7 @@ class PaymentService:
                     amount=payout_amount,
                     payment_mode=data.payment_mode,
                     reference_no=ref,
+                    disbursed_by_id=user_id,
                     disbursed_by_name=user_name,
                     payment_date=pay_dt,
                     notes=data.remarks,
@@ -239,6 +253,7 @@ class PaymentService:
                     },
                     synchronize_session="fetch"
                 )
+                db.refresh(worker)
 
                 # 3. Create MoneyTransaction (DEBIT: Money paid to worker)
                 txn_code = PaymentService.generate_money_txn_code(db)
@@ -290,7 +305,8 @@ class PaymentService:
         db: Session,
         worker_id: int,
         start_date: Optional[date] = None,
-        end_date: Optional[date] = None
+        end_date: Optional[date] = None,
+        business_id: Optional[int] = None,
     ) -> MoneyLedgerSummary:
         """
         Calculates and returns the complete Money Debit-Credit Ledger for a worker:
@@ -298,13 +314,17 @@ class PaymentService:
         DEBIT = Advances taken & wage payments made
         Total Payable = Total Credits - Total Debits.
         """
-        worker = db.query(Worker).filter(Worker.id == worker_id).first()
+        worker_q = db.query(Worker).filter(Worker.id == worker_id)
+        if business_id is not None:
+            worker_q = worker_q.filter(Worker.business_id == business_id)
+        worker = worker_q.first()
         if not worker:
             raise HTTPException(status_code=404, detail="Worker not found.")
 
-        # Query all transactions (for accurate running totals)
+        # Query all transactions scoped to the worker's company
         all_txns = db.query(MoneyTransaction).filter(
             MoneyTransaction.worker_id == worker.id,
+            MoneyTransaction.business_id == worker.business_id,
             MoneyTransaction.is_reversed == False
         ).order_by(MoneyTransaction.transaction_date.asc(), MoneyTransaction.id.asc()).all()
 
@@ -361,41 +381,64 @@ class PaymentService:
         req: FinancialReversalRequest,
         user_id: Optional[int] = None,
         user_name: Optional[str] = "Admin",
+        business_id: Optional[int] = None,
     ) -> MoneyTransaction:
         """
         Auditable Reversal of an erroneous financial transaction.
-        Never permanently deletes any record; marks is_reversed=True and posts
-        a compensating CORRECTION_REVERSAL entry.
+        Never permanently deletes any record; marks is_reversed=True, records who reversed it,
+        atomically updates worker balance, and posts a compensating CORRECTION_REVERSAL entry.
         """
-        txn = db.query(MoneyTransaction).filter(MoneyTransaction.id == txn_id).first()
+        txn_q = db.query(MoneyTransaction).filter(MoneyTransaction.id == txn_id)
+        if business_id is not None:
+            txn_q = txn_q.filter(MoneyTransaction.business_id == business_id)
+        txn = txn_q.with_for_update().first()
         if not txn:
             raise HTTPException(status_code=404, detail="Financial transaction not found.")
         if txn.is_reversed:
             raise HTTPException(status_code=400, detail="Transaction is already reversed.")
+        if txn.transaction_type == "CORRECTION_REVERSAL":
+            raise HTTPException(status_code=400, detail="A reversal entry cannot itself be reversed.")
 
-        worker = db.query(Worker).filter(Worker.id == txn.worker_id).first()
+        worker = db.query(Worker).filter(
+            Worker.id == txn.worker_id,
+            Worker.business_id == txn.business_id
+        ).with_for_update().first()
         if not worker:
             raise HTTPException(status_code=404, detail="Worker associated with transaction not found.")
 
+        biz_id = txn.business_id or business_id or 1
+
         try:
             with atomic_transaction(db):
-                # Mark original as reversed
+                # Mark original as reversed with full actor & timestamp audit
                 txn.is_reversed = True
                 txn.reversal_reason = req.reason
+                txn.reversed_by_id = user_id
+                txn.reversed_by_name = user_name
+                txn.reversed_at = datetime.utcnow()
                 reversal_code = PaymentService.generate_money_txn_code(db)
                 txn.reversal_ref_code = reversal_code
 
                 # If reversing a DEBIT (Payout or Advance):
                 # Money was deducted from worker; reversal restores her payable balance!
-                if txn.debit_amount > 0:
-                    worker.payable_balance = round(float(worker.payable_balance) + float(txn.debit_amount), 2)
+                if float(txn.debit_amount) > 0:
+                    debit_val = float(txn.debit_amount)
+                    db.query(Worker).filter(Worker.id == worker.id).update(
+                        {
+                            Worker.payable_balance: Worker.payable_balance + debit_val,
+                            Worker.version: Worker.version + 1,
+                        },
+                        synchronize_session="fetch"
+                    )
+                    db.refresh(worker)
                     comp_txn = MoneyTransaction(
+                        business_id=biz_id,
                         transaction_code=reversal_code,
                         worker_id=worker.id,
                         transaction_date=date.today(),
                         transaction_type="CORRECTION_REVERSAL",
                         description=f"[REVERSAL] Restored {txn.description}: {req.reason}",
-                        credit_amount=float(txn.debit_amount),
+                        credit_amount=debit_val,
                         debit_amount=0.00,
                         running_balance=worker.payable_balance,
                         payment_mode=txn.payment_mode,
@@ -407,17 +450,26 @@ class PaymentService:
 
                 # If reversing a CREDIT (Work Earning):
                 # Work earning was credited; reversal removes it from payable balance and total earned
-                elif txn.credit_amount > 0:
-                    worker.payable_balance = round(float(worker.payable_balance) - float(txn.credit_amount), 2)
-                    worker.total_earned = max(0.0, round(float(worker.total_earned) - float(txn.credit_amount), 2))
+                elif float(txn.credit_amount) > 0:
+                    credit_val = float(txn.credit_amount)
+                    db.query(Worker).filter(Worker.id == worker.id).update(
+                        {
+                            Worker.payable_balance: Worker.payable_balance - credit_val,
+                            Worker.total_earned: func.max(0.0, Worker.total_earned - credit_val),
+                            Worker.version: Worker.version + 1,
+                        },
+                        synchronize_session="fetch"
+                    )
+                    db.refresh(worker)
                     comp_txn = MoneyTransaction(
+                        business_id=biz_id,
                         transaction_code=reversal_code,
                         worker_id=worker.id,
                         transaction_date=date.today(),
                         transaction_type="CORRECTION_REVERSAL",
                         description=f"[REVERSAL] Deducted {txn.description}: {req.reason}",
                         credit_amount=0.00,
-                        debit_amount=float(txn.credit_amount),
+                        debit_amount=credit_val,
                         running_balance=worker.payable_balance,
                         recorded_by_id=user_id,
                         recorded_by_name=user_name,
@@ -426,11 +478,12 @@ class PaymentService:
                     db.add(comp_txn)
 
                 audit = AuditLog(
+                    business_id=biz_id,
                     user_id=user_id,
                     user_email=user_name,
                     action="FINANCIAL_TRANSACTION_REVERSED",
                     ip_address="127.0.0.1",
-                    details=f"Reversed transaction {txn.transaction_code} for worker {worker.full_name}. Reason: {req.reason}",
+                    details=f"Reversed transaction {txn.transaction_code} for worker {worker.full_name} by {user_name}. Reason: {req.reason}",
                     timestamp_ist=format_ist_datetime(),
                 )
                 db.add(audit)
@@ -439,4 +492,143 @@ class PaymentService:
             return txn
         except Exception as e:
             logger.error(f"Error in atomic reverse_transaction: {e}")
+            raise
+
+    @staticmethod
+    def correct_money_transaction(
+        db: Session,
+        txn_id: int,
+        req: FinancialCorrectionRequest,
+        user_id: Optional[int] = None,
+        user_name: Optional[str] = "Admin",
+        business_id: Optional[int] = None,
+    ) -> MoneyTransaction:
+        """
+        Atomically reverses an erroneous debit transaction (ADVANCE_GIVEN or WAGE_PAYOUT)
+        and posts a new corrected transaction with full audit linkage (never overwrites old records).
+        """
+        txn_q = db.query(MoneyTransaction).filter(MoneyTransaction.id == txn_id)
+        if business_id is not None:
+            txn_q = txn_q.filter(MoneyTransaction.business_id == business_id)
+        orig_txn = txn_q.with_for_update().first()
+        if not orig_txn:
+            raise HTTPException(status_code=404, detail="Financial transaction not found.")
+        if orig_txn.is_reversed:
+            raise HTTPException(status_code=400, detail="Transaction is already reversed.")
+        if orig_txn.transaction_type not in ("ADVANCE_GIVEN", "WAGE_PAYOUT"):
+            raise HTTPException(
+                status_code=400,
+                detail="Only ADVANCE_GIVEN or WAGE_PAYOUT entries can be corrected via replacement entry."
+            )
+
+        worker = db.query(Worker).filter(
+            Worker.id == orig_txn.worker_id,
+            Worker.business_id == orig_txn.business_id
+        ).with_for_update().first()
+        if not worker:
+            raise HTTPException(status_code=404, detail="Worker associated with transaction not found.")
+
+        biz_id = orig_txn.business_id or business_id or 1
+        new_mode = req.payment_mode or orig_txn.payment_mode or "Cash"
+        new_ref = req.reference_no.strip() if req.reference_no else None
+        old_amount = float(orig_txn.debit_amount)
+        new_amount = float(req.corrected_amount)
+        net_delta = old_amount - new_amount  # + if old was higher, - if new is higher
+
+        try:
+            with atomic_transaction(db):
+                # 1. Mark original as reversed
+                orig_txn.is_reversed = True
+                orig_txn.reversal_reason = f"Corrected: {req.reason}"
+                orig_txn.reversed_by_id = user_id
+                orig_txn.reversed_by_name = user_name
+                orig_txn.reversed_at = datetime.utcnow()
+                reversal_code = PaymentService.generate_money_txn_code(db)
+                orig_txn.reversal_ref_code = reversal_code
+
+                # 2. Update worker balance atomically by net difference
+                db.query(Worker).filter(Worker.id == worker.id).update(
+                    {
+                        Worker.payable_balance: Worker.payable_balance + net_delta,
+                        Worker.version: Worker.version + 1,
+                    },
+                    synchronize_session="fetch"
+                )
+                db.refresh(worker)
+
+                # 3. Post compensating reversal entry
+                rev_txn = MoneyTransaction(
+                    business_id=biz_id,
+                    transaction_code=reversal_code,
+                    worker_id=worker.id,
+                    transaction_date=date.today(),
+                    transaction_type="CORRECTION_REVERSAL",
+                    description=f"[REVERSAL] Correction of {orig_txn.transaction_code}: {req.reason}",
+                    credit_amount=old_amount,
+                    debit_amount=0.00,
+                    running_balance=round(float(worker.payable_balance) + new_amount, 2),
+                    payment_mode=orig_txn.payment_mode,
+                    recorded_by_id=user_id,
+                    recorded_by_name=user_name,
+                    remarks=f"Reversal for correction of {orig_txn.transaction_code}",
+                )
+                db.add(rev_txn)
+                db.flush()
+
+                # 4. Create new corrected PaymentRecord & MoneyTransaction
+                pay_type = "Advance Given" if orig_txn.transaction_type == "ADVANCE_GIVEN" else "Wage Payout"
+                new_payment = PaymentRecord(
+                    business_id=biz_id,
+                    worker_id=worker.id,
+                    payment_type=pay_type,
+                    amount=new_amount,
+                    payment_mode=new_mode,
+                    reference_no=new_ref,
+                    disbursed_by_id=user_id,
+                    disbursed_by_name=user_name,
+                    payment_date=date.today(),
+                    notes=req.remarks or f"Corrected from {orig_txn.transaction_code}: {req.reason}",
+                )
+                db.add(new_payment)
+                db.flush()
+
+                corrected_code = PaymentService.generate_money_txn_code(db)
+                corrected_txn = MoneyTransaction(
+                    business_id=biz_id,
+                    transaction_code=corrected_code,
+                    worker_id=worker.id,
+                    payment_record_id=new_payment.id,
+                    transaction_date=date.today(),
+                    transaction_type=orig_txn.transaction_type,
+                    description=f"[CORRECTED] {pay_type} via {new_mode} (replaces {orig_txn.transaction_code})",
+                    credit_amount=0.00,
+                    debit_amount=new_amount,
+                    running_balance=worker.payable_balance,
+                    payment_mode=new_mode,
+                    reference_no=new_ref,
+                    recorded_by_id=user_id,
+                    recorded_by_name=user_name,
+                    remarks=req.remarks or req.reason,
+                    corrected_from_code=orig_txn.transaction_code,
+                )
+                db.add(corrected_txn)
+
+                audit = AuditLog(
+                    business_id=biz_id,
+                    user_id=user_id,
+                    user_email=user_name,
+                    action="FINANCIAL_TRANSACTION_CORRECTED",
+                    ip_address="127.0.0.1",
+                    details=(
+                        f"Corrected {orig_txn.transaction_code} (₹{old_amount:.2f}) -> {corrected_code} (₹{new_amount:.2f}) "
+                        f"for {worker.full_name} by {user_name}. Reason: {req.reason}"
+                    ),
+                    timestamp_ist=format_ist_datetime(),
+                )
+                db.add(audit)
+
+            db.refresh(corrected_txn)
+            return corrected_txn
+        except Exception as e:
+            logger.error(f"Error in atomic correct_money_transaction: {e}")
             raise

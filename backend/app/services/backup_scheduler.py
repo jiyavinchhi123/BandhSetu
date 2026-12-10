@@ -24,6 +24,7 @@ async def _run_backup_cycle():
             manifest = BackupService.create_encrypted_backup(backup_type="DAILY_AUTOMATED")
             logger.info(f"[OK] Startup automated backup completed: {manifest['backup_id']}")
     except Exception as e:
+        BackupService.record_backup_failure(str(e), backup_type="STARTUP_AUTOMATED")
         logger.error(f"[!] Initial automated backup failed: {e}")
 
     # 2. Main loop: check every hour; trigger backup if > 24h since last
@@ -51,6 +52,7 @@ async def _run_backup_cycle():
             logger.info("[-] Backup scheduler cancelled cleanly.")
             break
         except Exception as exc:
+            BackupService.record_backup_failure(str(exc), backup_type="SCHEDULER_LOOP")
             logger.error(f"[!] Error in backup scheduler loop: {exc}")
             # Brief backoff before resuming
             await asyncio.sleep(60)

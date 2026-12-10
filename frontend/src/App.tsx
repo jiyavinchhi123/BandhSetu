@@ -2,6 +2,7 @@ import React, { Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ToastProvider } from './context/ToastContext';
 import { AuthProvider } from './context/AuthContext';
+import { PlatformAuthProvider, usePlatformAuth } from './context/PlatformAuthContext';
 import { LanguageProvider } from './context/LanguageContext';
 import { AppLayout } from './layouts/AppLayout';
 import { ProtectedRoute } from './components/common/ProtectedRoute';
@@ -13,6 +14,9 @@ import { AccessLocked } from './pages/AccessLocked';
 import { Dashboard } from './pages/Dashboard';
 import { Workers } from './pages/Workers';
 import { NotFound } from './pages/NotFound';
+import { DevConsoleLogin } from './pages/DevConsoleLogin';
+
+const DevConsole = React.lazy(() => import('./pages/DevConsole').then((m) => ({ default: m.DevConsole })));
 
 // Code-split Lazy Pages (Loaded on demand to minimize initial bundle size and maximize throughput)
 const WorkerProfile = React.lazy(() => import('./pages/WorkerProfile').then((m) => ({ default: m.WorkerProfile })));
@@ -42,15 +46,35 @@ const HomeRoute: React.FC = () => {
   return <Dashboard />;
 };
 
+// Isolated Platform Guard: blocks unauthenticated or company-only sessions
+const PlatformRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { isPlatformAuthenticated, isPlatformLoading } = usePlatformAuth();
+  if (isPlatformLoading) return <PageLoadingFallback />;
+  if (!isPlatformAuthenticated) return <Navigate to="/dev-console/login" replace />;
+  return <>{children}</>;
+};
+
 export const App: React.FC = () => {
   return (
     <ToastProvider>
       <LanguageProvider>
         <AuthProvider>
-          <BrowserRouter>
-            <Suspense fallback={<PageLoadingFallback />}>
-              <Routes>
-                {/* Public Auth Routes */}
+          <PlatformAuthProvider>
+            <BrowserRouter>
+              <Suspense fallback={<PageLoadingFallback />}>
+                <Routes>
+                  {/* Isolated Internal Platform Console Routes (Hidden from company navigation) */}
+                  <Route path="/dev-console/login" element={<DevConsoleLogin />} />
+                  <Route
+                    path="/dev-console"
+                    element={
+                      <PlatformRoute>
+                        <DevConsole />
+                      </PlatformRoute>
+                    }
+                  />
+
+                  {/* Public Auth Routes */}
                 <Route path="/login" element={<Login />} />
                 <Route path="/access-locked" element={<AccessLocked />} />
 
@@ -104,9 +128,10 @@ export const App: React.FC = () => {
 
                   <Route path="*" element={<NotFound />} />
                 </Route>
-              </Routes>
-            </Suspense>
-          </BrowserRouter>
+                </Routes>
+              </Suspense>
+            </BrowserRouter>
+          </PlatformAuthProvider>
         </AuthProvider>
       </LanguageProvider>
     </ToastProvider>

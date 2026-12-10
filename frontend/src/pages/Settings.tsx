@@ -22,12 +22,20 @@ import {
   Trash2,
   PowerOff,
   RefreshCw,
+  Monitor,
+  Bell,
 } from 'lucide-react';
 import { Card, Button, Input } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useToast } from '../hooks/useToast';
-import { api, SMTPConfigResponse, CompanyResponse } from '../services/api';
+import {
+  api,
+  SMTPConfigResponse,
+  CompanyResponse,
+  UserSessionItem,
+  SecurityAlertItem,
+} from '../services/api';
 import { SMTPConfigModal } from '../components/auth/SMTPConfigModal';
 
 export const Settings: React.FC = () => {
@@ -77,6 +85,27 @@ export const Settings: React.FC = () => {
   const [showSmtpModal, setShowSmtpModal] = useState(false);
   const [smtpStatus, setSmtpStatus] = useState<SMTPConfigResponse | null>(null);
 
+  // Active Sessions & Security Alerts State
+  const [sessions, setSessions] = useState<UserSessionItem[]>([]);
+  const [securityAlerts, setSecurityAlerts] = useState<SecurityAlertItem[]>([]);
+  const [isLoadingSecurity, setIsLoadingSecurity] = useState(false);
+
+  const loadSecurityData = async () => {
+    setIsLoadingSecurity(true);
+    try {
+      const [sessList, alertList] = await Promise.all([
+        api.getActiveSessions(),
+        api.getSecurityAlerts(10),
+      ]);
+      setSessions(sessList);
+      setSecurityAlerts(alertList);
+    } catch {
+      // Non-fatal
+    } finally {
+      setIsLoadingSecurity(false);
+    }
+  };
+
   // Synchronize when user auth loads/updates
   useEffect(() => {
     if (user) {
@@ -99,8 +128,11 @@ export const Settings: React.FC = () => {
       }).catch(() => {});
     }
 
-    // Fetch SMTP status
+    // Fetch SMTP status & user security sessions/alerts
     api.getSMTPConfig().then(setSmtpStatus).catch(() => {});
+    if (user) {
+      loadSecurityData();
+    }
   }, [user, role]);
 
   // Handle Login Credentials Update
@@ -803,6 +835,151 @@ export const Settings: React.FC = () => {
           )}
         </Card>
       )}
+
+      {/* ACTIVE SESSIONS & SECURITY ALERTS CARD */}
+      <Card>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 mb-5">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-2xl bg-[#FCEDEC] text-[#A20D38]">
+              <Monitor className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-serif text-lg font-bold text-[#30232A]">
+                {language === 'gu' ? 'સક્રિય સેશન્સ અને સુરક્ષા ચેતવણીઓ' : 'Active Sessions & Security Alerts'}
+              </h2>
+              <p className="text-xs text-slate-500">
+                {language === 'gu'
+                  ? 'તમારા ચાલુ ડિવાઇસ સેશન્સ જુઓ, અનિચ્છનીય સેશન્સ બંધ કરો અને સુરક્ષા નોટિફિકેશન તપાસો'
+                  : 'View and revoke active device sessions, auto-expire inactive sessions (30m), and review security alerts'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              isLoading={isLoadingSecurity}
+              onClick={loadSecurityData}
+              icon={<RefreshCw className="w-3.5 h-3.5" />}
+            >
+              {language === 'gu' ? 'રિફ્રેશ' : 'Refresh'}
+            </Button>
+            {sessions.filter((s) => !s.is_current).length > 0 && (
+              <Button
+                type="button"
+                variant="danger"
+                size="sm"
+                onClick={async () => {
+                  try {
+                    const res = await api.revokeOtherSessions();
+                    showToast({ type: 'success', title: 'Sessions Revoked', message: res.message });
+                    loadSecurityData();
+                  } catch (err: any) {
+                    showToast({ type: 'error', title: 'Error', message: err.message });
+                  }
+                }}
+              >
+                {language === 'gu' ? 'અન્ય બધા સેશન બંધ કરો' : 'Revoke Other Sessions'}
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Active Sessions List */}
+          <div className="space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              {language === 'gu' ? 'સક્રિય ડિવાઇસ સેશન્સ' : `Active Sessions (${sessions.length})`}
+            </h3>
+            {sessions.length === 0 ? (
+              <p className="text-xs text-slate-500 py-3">
+                {language === 'gu' ? 'કોઈ સક્રિય સેશન મળ્યા નથી.' : 'No tracked active sessions.'}
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {sessions.map((sess) => (
+                  <div
+                    key={sess.session_id}
+                    className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${
+                      sess.is_current
+                        ? 'bg-emerald-50/60 border-emerald-200'
+                        : 'bg-slate-50/70 border-slate-200'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-bold text-[#30232A] truncate">
+                          {sess.device_label || 'Web Session'}
+                        </span>
+                        {sess.is_current && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                            Current Device
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        IP: <span className="font-mono">{sess.ip_address || 'unknown'}</span> • Last active:{' '}
+                        {new Date(sess.last_activity_at + 'Z').toLocaleString()}
+                      </p>
+                    </div>
+                    {!sess.is_current && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="text-rose-700 border-rose-200 hover:bg-rose-50 shrink-0"
+                        onClick={async () => {
+                          try {
+                            await api.revokeSession(sess.session_id);
+                            showToast({ type: 'success', title: 'Session Revoked', message: 'Device session signed out.' });
+                            loadSecurityData();
+                          } catch (err: any) {
+                            showToast({ type: 'error', title: 'Error', message: err.message });
+                          }
+                        }}
+                      >
+                        Revoke
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Security Alerts Feed */}
+          <div className="space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <Bell className="w-3.5 h-3.5 text-[#A20D38]" />
+              {language === 'gu' ? 'તાજેતરની સુરક્ષા ચેતવણીઓ' : 'Recent Security Notifications'}
+            </h3>
+            {securityAlerts.length === 0 ? (
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 text-xs text-slate-500">
+                {language === 'gu'
+                  ? 'હાલમાં કોઈ શંકાસ્પદ પ્રવૃત્તિ કે પાસવર્ડ ફેરફારની નોંધ નથી.'
+                  : 'No recent password changes or suspicious login alerts recorded.'}
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                {securityAlerts.map((alert) => (
+                  <div key={alert.id} className="p-3 rounded-xl bg-[#FFF9F6] border border-[#F0E1E1] text-xs space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-[#A20D38]">{alert.action.replace(/_/g, ' ')}</span>
+                      <span className="text-[10px] text-slate-500">{alert.timestamp_ist}</span>
+                    </div>
+                    <p className="text-slate-700 leading-snug">{alert.details}</p>
+                    {alert.ip_address && (
+                      <p className="text-[10px] text-slate-500 font-mono">IP: {alert.ip_address}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </Card>
 
       {/* SUSPENSION MODAL */}
       {showSuspendModal && company && (

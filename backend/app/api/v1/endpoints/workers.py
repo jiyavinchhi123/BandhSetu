@@ -18,7 +18,7 @@ from app.schemas.worker import (
     PaymentRecordResponse,
     TimelineTransactionItem,
 )
-from app.api.deps import require_manager_or_admin
+from app.api.deps import require_manager_or_admin, require_admin
 from app.services.worker_service import worker_service
 
 router = APIRouter()
@@ -202,10 +202,10 @@ def get_work_returns(
 
 
 # --- Profile Tab 5: Earnings and Money Ledger ---
-@router.get("/{worker_id}/earnings", response_model=List[WorkDistributionResponse], summary="Worker Earnings Ledger")
+@router.get("/{worker_id}/earnings", response_model=List[WorkDistributionResponse], summary="Worker Earnings Ledger (Admin Only)")
 def get_earnings_ledger(
     worker_id: int,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
     """Returns piece-rate earnings calculations per consignment."""
@@ -219,10 +219,10 @@ def get_earnings_ledger(
 
 
 # --- Profile Tab 6: Advances and Payments ---
-@router.get("/{worker_id}/payments", response_model=List[PaymentRecordResponse], summary="Worker Advances and Payment History")
+@router.get("/{worker_id}/payments", response_model=List[PaymentRecordResponse], summary="Worker Advances and Payment History (Admin Only)")
 def get_payment_records(
     worker_id: int,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
     """Returns wage disbursements and cash/UPI advances."""
@@ -235,11 +235,11 @@ def get_payment_records(
     ).order_by(PaymentRecord.id.desc()).all()
 
 
-@router.post("/{worker_id}/payment", response_model=PaymentRecordResponse, status_code=status.HTTP_201_CREATED, summary="Record Wage Payout or Advance")
+@router.post("/{worker_id}/payment", response_model=PaymentRecordResponse, status_code=status.HTTP_201_CREATED, summary="Record Wage Payout or Advance (Admin Only)")
 def record_worker_payment(
     worker_id: int,
     data: PaymentRecordCreate,
-    current_user: User = Depends(require_manager_or_admin),
+    current_user: User = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
     """Disburses wage payout or records cash advance, adjusting payable balance."""

@@ -154,11 +154,11 @@ class AccessControlService:
         biz_id = business_id
         if biz_id is None and user_id:
             user_rec = db.query(User.business_id).filter(User.id == user_id).first()
-            if user_rec and user_rec[0]:
+            if user_rec and user_rec[0] is not None:
                 biz_id = user_rec[0]
 
         log_entry = AuditLog(
-            business_id=biz_id or 1,
+            business_id=biz_id if biz_id is not None else 1,
             user_id=user_id,
             user_email=user_email,
             user_role=user_role,

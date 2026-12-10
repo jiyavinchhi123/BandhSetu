@@ -75,10 +75,65 @@ def test_response_timing_and_tracing_headers(client):
 
 
 def test_response_compression_gzip(client):
-    """Verify responses can be compressed via GZip middleware for payloads >= 500 bytes."""
-    response = client.get("/api/v1/health/db", headers={"Accept-Encoding": "gzip"})
+    """Verify /health/db requires platform authorization and compresses via GZip middleware."""
+    unauth_res = client.get("/api/v1/health/db")
+    assert unauth_res.status_code == 401
+
+    # Authenticate as a PlatformUser with health:read permission
+    import uuid
+    from datetime import datetime, timedelta
+    from app.models.platform_user import PlatformUser, PLATFORM_OWNER_ROLE
+    from app.models.platform_session import PlatformSession
+    from app.core.security import create_access_token, hash_password
+
+    db = SessionLocal()
+    try:
+        plat = db.query(PlatformUser).filter(PlatformUser.email == "perf_plat_owner@bandhsetu.internal").first()
+        if not plat:
+            plat = PlatformUser(
+                email="perf_plat_owner@bandhsetu.internal",
+                full_name="Perf Platform Owner",
+                hashed_password=hash_password("PerfStrongPass@123"),
+                role=PLATFORM_OWNER_ROLE,
+                permissions_json='["*"]',
+                is_active=True,
+                is_locked=False,
+                token_version=1,
+            )
+            db.add(plat)
+            db.commit()
+            db.refresh(plat)
+
+        sid = str(uuid.uuid4())
+        sess = PlatformSession(
+            session_id=sid,
+            platform_user_id=plat.id,
+            ip_address="127.0.0.1",
+            user_agent="pytest",
+            device_label="API Client",
+            is_active=True,
+            expires_at=datetime.utcnow() + timedelta(hours=2),
+        )
+        db.add(sess)
+        db.commit()
+
+        token = create_access_token({
+            "sub": f"platform:{plat.id}",
+            "jti": sid,
+            "scope": "platform",
+            "aud": "bandhsetu-platform",
+            "email": plat.email,
+            "role": plat.role,
+            "token_version": plat.token_version,
+        })
+    finally:
+        db.close()
+
+    response = client.get(
+        "/api/v1/health/db",
+        headers={"Accept-Encoding": "gzip", "Authorization": f"Bearer {token}"},
+    )
     assert response.status_code == 200
-    # Response JSON is automatically parsed by TestClient, verifying valid roundtrip
     data = response.json()
     assert data["status"] in ("healthy", "warning")
     assert "database" in data

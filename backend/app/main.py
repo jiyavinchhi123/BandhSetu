@@ -9,6 +9,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import JSONResponse, RedirectResponse
 from sqlalchemy import or_
 from app.core.config import settings
+from app.core.telemetry import telemetry
 from app.api.v1.api import api_router
 from app.database.session import engine, SessionLocal, Base
 from app.models.user import User
@@ -25,9 +26,25 @@ logging.basicConfig(
 logger = logging.getLogger("bandhej_api")
 
 
+def validate_production_security() -> None:
+    """Fails startup in production if default/weak secrets or insecure flags are configured."""
+    if settings.ENVIRONMENT.lower() == "production":
+        default_secret = "bandhej-super-secret-key-change-in-production-min32chars"
+        if not settings.JWT_SECRET_KEY or settings.JWT_SECRET_KEY == default_secret or len(settings.JWT_SECRET_KEY) < 32:
+            raise RuntimeError(
+                "CRITICAL SECURITY ERROR: JWT_SECRET_KEY must be set to a strong, unique >=32-char secret in production."
+            )
+        if settings.DEBUG:
+            logger.warning("SECURITY WARNING: DEBUG=True is enabled in production environment.")
+
+
 def init_db_and_seed():
-    """Ensure database schema exists and seed default Admin, Manager, Items, and Workers if empty."""
+    """Ensure database schema exists and seed dev accounts only outside production (never resets passwords)."""
     Base.metadata.create_all(bind=engine)
+    if settings.ENVIRONMENT.lower() == "production":
+        logger.info("Production environment: skipping development seed accounts.")
+        return
+
     db = SessionLocal()
     try:
         # 1. Primary Admin account (+91 9426927175 / admin@123)
@@ -69,13 +86,6 @@ def init_db_and_seed():
                 token_version=1
             )
             db.add(admin2)
-        else:
-            admin2.role = "admin"
-            admin2.full_name = "Hetal Vinchhi"
-            admin2.phone = "+919537335737"
-            admin2.hashed_password = hash_password("admin@123")
-            admin2.is_active = True
-            admin2.is_locked = False
 
         # 3. Clean up sample manager Rajesh Patel if present
         legacy_mgr = db.query(User).filter(User.email == "manager@bandhej.com").first()
@@ -124,6 +134,7 @@ def init_db_and_seed():
 
 from app.database.indexes import ensure_database_indexes
 from app.services.backup_scheduler import start_backup_scheduler, stop_backup_scheduler
+from app.services.telemetry_scheduler import start_telemetry_scheduler, stop_telemetry_scheduler
 
 
 @asynccontextmanager
@@ -131,7 +142,8 @@ async def lifespan(app: FastAPI):
     logger.info("==================================================")
     logger.info(f"Starting {settings.PROJECT_NAME} (v{settings.VERSION})")
     logger.info(f"Environment: {settings.ENVIRONMENT}")
-    logger.info("Initializing database tables and seed records...")
+    validate_production_security()
+    logger.info("Initializing database tables...")
     init_db_and_seed()
     
     # 1. Apply high-performance composite indexes
@@ -148,10 +160,19 @@ async def lifespan(app: FastAPI):
     except Exception as be:
         logger.warning(f"Backup scheduler notice: {be}")
 
+    # 3. Launch persistent telemetry flush & alert scheduler
+    try:
+        start_telemetry_scheduler()
+        logger.info("Persistent telemetry flush scheduler active.")
+    except Exception as te:
+        logger.warning(f"Telemetry scheduler notice: {te}")
+
     logger.info("Database initialized successfully.")
     logger.info(f"Docs: /docs | Health: {settings.API_V1_STR}/health")
     logger.info("==================================================")
     yield
+    stop_telemetry_scheduler()
+    telemetry.flush_to_db()
     stop_backup_scheduler()
 
 
@@ -195,9 +216,38 @@ async def performance_and_fault_tolerance_middleware(request: Request, call_next
         process_time_ms = (time.perf_counter() - start_time) * 1000.0
         response.headers["X-Process-Time"] = f"{process_time_ms:.2f}ms"
         response.headers["X-Request-ID"] = request_id
+        telemetry.record_request(
+            method=request.method,
+            path=request.url.path,
+            status_code=response.status_code,
+            duration_ms=process_time_ms,
+            request_id=request_id,
+        )
         return response
     except Exception as exc:
         process_time_ms = (time.perf_counter() - start_time) * 1000.0
+        telemetry.record_request(
+            method=request.method,
+            path=request.url.path,
+            status_code=500,
+            duration_ms=process_time_ms,
+            request_id=request_id,
+            error_summary=type(exc).__name__,
+        )
+        try:
+            from app.core.telemetry import sanitize_error_message
+            from app.services.notification_service import NotificationService
+            NotificationService.notify_event_async(
+                notification_type="CRASH",
+                event_key=f"{request.method}:{request.url.path}:{type(exc).__name__}",
+                severity="CRITICAL",
+                title=f"Unhandled Backend Crash ({type(exc).__name__})",
+                sanitized_message=sanitize_error_message(
+                    f"{request.method} {request.url.path} failed with {type(exc).__name__} (trace {request_id})."
+                ),
+            )
+        except Exception:
+            pass
         logger.error(
             f"[Req {request_id}] Unhandled error on {request.method} {request.url.path}: {exc}",
             exc_info=True

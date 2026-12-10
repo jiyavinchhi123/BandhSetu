@@ -16,6 +16,7 @@ class PasswordResetOTP(Base):
     phone = Column(String(30), index=True, nullable=True)
     email = Column(String(255), index=True, nullable=True)
     channel = Column(String(20), default="email", nullable=False)  # "email" or "sms"
+    purpose = Column(String(30), default="password_reset", nullable=False)  # "password_reset" or "contact_verification"
     user_id = Column(Integer, nullable=True, index=True)
     otp_hash = Column(String(128), nullable=False)
     reset_token = Column(String(128), unique=True, index=True, nullable=True)

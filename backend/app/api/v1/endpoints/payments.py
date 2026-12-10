@@ -9,6 +9,7 @@ from app.database.session import get_db
 from app.models.user import User
 from app.api.deps import get_current_user, require_admin
 from app.services.payment_service import PaymentService
+from app.services.access_control_service import access_control_service
 from app.core.idempotency import idempotency_engine
 from app.schemas.payment import (
     AdvanceCreateRequest,
@@ -16,6 +17,7 @@ from app.schemas.payment import (
     MoneyTransactionResponse,
     MoneyLedgerSummary,
     FinancialReversalRequest,
+    FinancialCorrectionRequest,
 )
 
 router = APIRouter()
@@ -32,7 +34,7 @@ def record_advance(
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
 ):
     """
     Records an advance / withdrawal taken by an artisan:
@@ -83,7 +85,7 @@ def record_payout(
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
 ):
     """
     Records a wage payout (Cash, UPI, Bank Transfer) to an artisan:
@@ -134,7 +136,7 @@ def get_money_ledger(
     start_date: Annotated[Optional[date], Query(description="Filter by start date")] = None,
     end_date: Annotated[Optional[date], Query(description="Filter by end date")] = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
 ):
     """
     Retrieves the complete Money Debit-Credit Ledger:
@@ -154,6 +156,7 @@ def get_money_ledger(
         worker_id=worker_id,
         start_date=start_date,
         end_date=end_date,
+        business_id=biz_id,
     )
 
 
@@ -185,20 +188,101 @@ def reverse_money_transaction(
         req=req,
         user_id=current_user.id,
         user_name=current_user.full_name,
+        business_id=biz_id,
+    )
+
+
+@router.post(
+    "/transactions/{txn_id}/correct",
+    response_model=MoneyTransactionResponse,
+    summary="Auditable Correction Entry for Financial Transaction (Admin Only)",
+)
+def correct_money_transaction(
+    txn_id: Annotated[int, Path(description="Original Transaction ID")],
+    req: FinancialCorrectionRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """
+    Admin-only atomic correction workflow: reverses the original transaction
+    and posts a new linked correction entry without overwriting or deleting history.
+    """
+    biz_id = current_user.business_id or 1
+    return PaymentService.correct_money_transaction(
+        db=db,
+        txn_id=txn_id,
+        req=req,
+        user_id=current_user.id,
+        user_name=current_user.full_name,
+        business_id=biz_id,
+    )
+
+
+@router.put("/records/{record_id}", summary="Direct Payment Editing Prohibited")
+@router.patch("/records/{record_id}", summary="Direct Payment Editing Prohibited")
+@router.put("/transactions/{record_id}", summary="Direct Transaction Editing Prohibited")
+@router.patch("/transactions/{record_id}", summary="Direct Transaction Editing Prohibited")
+def block_financial_edit(
+    record_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Explicitly prohibits direct editing/overwriting of financial records."""
+    client_ip = request.client.host if request.client else "unknown"
+    access_control_service.log_audit(
+        db=db,
+        action="FINANCIAL_EDIT_ATTEMPT_BLOCKED",
+        user_id=current_user.id,
+        user_email=current_user.email,
+        user_role=current_user.role,
+        ip_address=client_ip,
+        details=f"Blocked unauthorized direct edit attempt on financial record #{record_id}."
+    )
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Direct editing of payment records is prohibited. Use an auditable correction or reversal entry instead."
+    )
+
+
+@router.delete("/records/{record_id}", summary="Financial Record Deletion Prohibited")
+@router.delete("/transactions/{record_id}", summary="Financial Transaction Deletion Prohibited")
+def block_financial_delete(
+    record_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Explicitly prohibits deleting financial entries to preserve complete audit history."""
+    client_ip = request.client.host if request.client else "unknown"
+    access_control_service.log_audit(
+        db=db,
+        action="FINANCIAL_DELETE_ATTEMPT_BLOCKED",
+        user_id=current_user.id,
+        user_email=current_user.email,
+        user_role=current_user.role,
+        ip_address=client_ip,
+        details=f"Blocked attempt to delete financial record #{record_id}."
+    )
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Financial entries are immutable and cannot be deleted. Use an auditable reversal entry instead."
     )
 
 
 @router.get(
     "/statement/{worker_id}/csv",
-    summary="Download Worker Account Statement as CSV",
+    summary="Download Worker Account Statement as CSV (Admin Only)",
 )
 def download_statement_csv(
     worker_id: Annotated[int, Path(description="Worker ID")],
+    request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
 ):
     """
     Generates a downloadable CSV statement of the artisan's Money Ledger.
+    Restricted to authorized Admin users and recorded in AuditLog.
     """
     from app.models.worker import Worker
     biz_id = current_user.business_id or 1
@@ -206,7 +290,17 @@ def download_statement_csv(
     if not worker:
         raise HTTPException(status_code=404, detail="Worker not found in your company.")
 
-    summary = PaymentService.get_money_ledger_summary(db=db, worker_id=worker_id)
+    summary = PaymentService.get_money_ledger_summary(db=db, worker_id=worker_id, business_id=biz_id)
+    client_ip = request.client.host if request.client else "unknown"
+    access_control_service.log_audit(
+        db=db,
+        action="FINANCIAL_STATEMENT_EXPORTED",
+        user_id=current_user.id,
+        user_email=current_user.email,
+        user_role=current_user.role,
+        ip_address=client_ip,
+        details=f"Exported CSV financial statement for worker {worker.full_name} ({worker.serial_number})."
+    )
 
     from app.models.company import Company
     company = db.query(Company).filter(Company.id == biz_id).first()

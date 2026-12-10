@@ -110,6 +110,9 @@ class UserResponse(BaseModel):
     role: str
     is_active: bool
     is_locked: bool
+    is_email_verified: bool = True
+    is_phone_verified: bool = True
+    mfa_enabled: bool = False
     lock_reason: Optional[str] = None
     access_start_time: Optional[str] = "09:00"
     access_end_time: Optional[str] = "20:00"
@@ -162,6 +165,12 @@ class ProfileUpdateRequest(BaseModel):
     email: Optional[str] = Field(None, min_length=5, description="Email address")
     password: Optional[str] = Field(None, min_length=4, description="New password")
     old_password: Optional[str] = Field(None, description="Current/old password for verification")
+    # Forbidden self-escalation fields: captured explicitly to reject with 403 & audit log
+    role: Optional[str] = None
+    is_primary_admin: Optional[bool] = None
+    is_active: Optional[bool] = None
+    is_locked: Optional[bool] = None
+    business_id: Optional[int] = None
 
 
 class ProfileUpdateResponse(BaseModel):
@@ -249,6 +258,125 @@ class SMTPConfigResponse(BaseModel):
     smtp_from_name: str = "BandhSetu Security"
     smtp_tls: bool = True
     masked_user: Optional[str] = None
-    message: str = "SMTP configuration updated successfully."
+    message: str
+
+
+# =====================================================================
+# User Invitations, Contact Verification, Sessions & Security Alerts
+# =====================================================================
+
+class UserInvitationCreateRequest(BaseModel):
+    full_name: str = Field(..., min_length=2)
+    email: Optional[str] = Field(None, min_length=5)
+    phone: Optional[str] = Field(None, min_length=8)
+    role: str = Field(default="manager", description="'manager' or 'admin'")
+    access_start_time: str = Field(default="09:00", pattern=r"^\d{2}:\d{2}$")
+    access_end_time: str = Field(default="20:00", pattern=r"^\d{2}:\d{2}$")
+    expires_in_hours: int = Field(default=48, ge=1, le=168)
+
+
+class UserInvitationResponse(BaseModel):
+    id: int
+    business_id: int
+    invited_by_id: Optional[int] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    full_name: str
+    role: str
+    access_start_time: str
+    access_end_time: str
+    status: str
+    expires_at: datetime
+    accepted_at: Optional[datetime] = None
+    created_at: datetime
+    dev_invite_token: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class UserInvitationVerifyResponse(BaseModel):
+    valid: bool
+    company_name: str
+    company_code: str
+    full_name: str
+    role: str
+    masked_email: Optional[str] = None
+    masked_phone: Optional[str] = None
+    expires_at: datetime
+
+
+class UserInvitationAcceptRequest(BaseModel):
+    token: str = Field(..., min_length=16)
+    password: str = Field(..., min_length=6)
+    phone: Optional[str] = None
+
+
+class ContactVerificationRequestOTP(BaseModel):
+    identifier: str = Field(..., min_length=4, description="Email or mobile number to verify")
+    channel: Optional[str] = Field(default=None, description="'email' or 'sms'")
+
+
+class ContactVerificationConfirmOTP(BaseModel):
+    identifier: str = Field(..., min_length=4)
+    otp: str = Field(..., min_length=4, max_length=10)
+
+
+class ContactVerificationResponse(BaseModel):
+    message: str
+    verified: bool = False
+    is_active: bool = False
+    channel: Optional[str] = None
+    masked_recipient: Optional[str] = None
+    dev_otp: Optional[str] = None
+
+
+class UserSessionResponse(BaseModel):
+    session_id: str
+    ip_address: Optional[str] = None
+    device_label: Optional[str] = None
+    user_agent: Optional[str] = None
+    is_active: bool
+    is_current: bool = False
+    created_at: datetime
+    last_activity_at: datetime
+    expires_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SessionRevokeResponse(BaseModel):
+    message: str
+    revoked_count: int = 1
+
+
+class SecurityAlertResponse(BaseModel):
+    id: int
+    action: str
+    ip_address: Optional[str] = None
+    user_agent: Optional[str] = None
+    details: Optional[str] = None
+    timestamp_ist: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MfaChallengeResponse(BaseModel):
+    mfa_required: bool = True
+    challenge_token: str
+    masked_recipient: str
+    expires_in_seconds: int = 300
+    message: str
+    dev_mfa_code: Optional[str] = None
+
+
+class MfaVerifyRequest(BaseModel):
+    challenge_token: str = Field(..., min_length=16)
+    code: str = Field(..., min_length=4, max_length=10)
+
+
+class MfaToggleRequest(BaseModel):
+    enabled: bool
+    password: str = Field(..., min_length=4)
 
 

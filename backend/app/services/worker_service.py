@@ -70,7 +70,12 @@ class WorkerService:
                         max_num = num
 
         next_num = max_num + 1
-        return f"{prefix}-{next_num}"
+        candidate = f"{prefix}-{next_num}"
+        # Guarantee global uniqueness even if another company shares the same initials
+        while db.query(Worker.id).filter(Worker.serial_number == candidate).first():
+            next_num += 1
+            candidate = f"{prefix}-{next_num}"
+        return candidate
 
     @staticmethod
     def search_workers(
@@ -143,7 +148,40 @@ class WorkerService:
 
     @classmethod
     def create_worker(cls, db: Session, data: WorkerCreate, business_id: int = 1) -> Worker:
-        """Registers a new woman artisan with a guaranteed unique serial number for the business."""
+        """
+        Registers a new woman artisan with a guaranteed unique serial number for the business.
+        Prevents accidental duplicate artisan records within the same company by checking
+        normalized phone numbers and exact name+town+phone matches.
+        """
+        raw_phone = data.phone.strip()
+        digits = "".join(ch for ch in raw_phone if ch.isdigit())
+        tail10 = digits[-10:] if len(digits) >= 10 else digits
+
+        existing_workers = db.query(Worker).filter(Worker.business_id == business_id).all()
+        for existing in existing_workers:
+            ex_digits = "".join(ch for ch in (existing.phone or "") if ch.isdigit())
+            ex_tail10 = ex_digits[-10:] if len(ex_digits) >= 10 else ex_digits
+            if tail10 and ex_tail10 and tail10 == ex_tail10:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"Duplicate artisan prevented: An artisan with mobile number '{existing.phone}' "
+                        f"already exists in your company ({existing.full_name}, ID: {existing.serial_number})."
+                    ),
+                )
+            if (
+                existing.full_name.strip().lower() == data.full_name.strip().lower()
+                and existing.town.strip().lower() == data.town.strip().lower()
+                and (existing.phone or "").strip() == raw_phone
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"Duplicate artisan prevented: '{existing.full_name}' from '{existing.town}' "
+                        f"is already registered (ID: {existing.serial_number})."
+                    ),
+                )
+
         serial_num = cls.generate_next_serial_number(db, business_id=business_id)
 
         worker = Worker(
@@ -182,9 +220,12 @@ class WorkerService:
         if not worker:
             raise HTTPException(status_code=404, detail="Worker not found.")
 
-        item = db.query(Item).filter(Item.id == data.item_id).first()
+        item = db.query(Item).filter(
+            Item.id == data.item_id,
+            Item.business_id == (worker.business_id or 1)
+        ).first()
         if not item:
-            raise HTTPException(status_code=404, detail="Item catalogue entry not found.")
+            raise HTTPException(status_code=404, detail="Item catalogue entry not found in your company.")
 
         # Snapshot unit price from Item catalogue
         snapshot_rate = float(item.price_per_piece)

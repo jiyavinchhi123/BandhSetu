@@ -40,6 +40,7 @@ def admin_headers():
         "sub": str(admin.id),
         "email": admin.email,
         "role": admin.role,
+        "business_id": admin.business_id or 1,
         "token_version": admin.token_version
     })
     db.close()

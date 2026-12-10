@@ -301,10 +301,16 @@ export interface MoneyTransactionItem {
   running_balance: number;
   payment_mode?: string | null;
   reference_no?: string | null;
+  recorded_by_id?: number | null;
   recorded_by_name: string;
   remarks?: string | null;
   is_reversed: boolean;
   reversal_reason?: string | null;
+  reversal_ref_code?: string | null;
+  reversed_by_id?: number | null;
+  reversed_by_name?: string | null;
+  reversed_at?: string | null;
+  corrected_from_code?: string | null;
   created_at: string;
 }
 
@@ -1181,6 +1187,28 @@ export class ApiClient {
     return await response.json();
   }
 
+  async correctMoneyTransaction(
+    txnId: number,
+    data: {
+      reason: string;
+      corrected_amount: number;
+      payment_mode?: string;
+      reference_no?: string;
+      remarks?: string;
+    }
+  ): Promise<MoneyTransactionItem> {
+    const response = await fetch(`${this.baseUrl}/payments/transactions/${txnId}/correct`, {
+      method: 'POST',
+      headers: this.getAuthHeaders(),
+      body: JSON.stringify(data),
+    });
+    if (!response.ok) {
+      const err = await response.json();
+      throw new Error(err.detail || 'Failed to post correction entry');
+    }
+    return await response.json();
+  }
+
   getStatementCsvUrl(workerId: number): string {
     return `${this.baseUrl}/payments/statement/${workerId}/csv`;
   }
@@ -1291,6 +1319,718 @@ export class ApiClient {
       document.body.removeChild(a);
     }, 100);
   }
+
+  // ==========================================
+  // --- USER PROTECTION: SESSIONS, INVITES & ALERTS ---
+  // ==========================================
+
+  async getActiveSessions(): Promise<UserSessionItem[]> {
+    const response = await fetch(`${this.baseUrl}/auth/sessions`, {
+      headers: this.getAuthHeaders(),
+    });
+    if (!response.ok) await this.handleResponseError(response, 'Failed to load active sessions');
+    return await response.json();
+  }
+
+  async revokeSession(sessionId: string): Promise<{ message: string; revoked_count: number }> {
+    const response = await fetch(`${this.baseUrl}/auth/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+      headers: this.getAuthHeaders(),
+    });
+    if (!response.ok) await this.handleResponseError(response, 'Failed to revoke session');
+    return await response.json();
+  }
+
+  async revokeOtherSessions(): Promise<{ message: string; revoked_count: number }> {
+    const response = await fetch(`${this.baseUrl}/auth/sessions/revoke-others`, {
+      method: 'POST',
+      headers: this.getAuthHeaders(),
+    });
+    if (!response.ok) await this.handleResponseError(response, 'Failed to revoke other sessions');
+    return await response.json();
+  }
+
+  async getSecurityAlerts(limit = 20): Promise<SecurityAlertItem[]> {
+    const response = await fetch(`${this.baseUrl}/auth/security-alerts?limit=${limit}`, {
+      headers: this.getAuthHeaders(),
+    });
+    if (!response.ok) await this.handleResponseError(response, 'Failed to load security alerts');
+    return await response.json();
+  }
+
+  async createInvitation(data: {
+    full_name: string;
+    email?: string;
+    phone?: string;
+    role: 'manager' | 'admin';
+    access_start_time?: string;
+    access_end_time?: string;
+    expires_in_hours?: number;
+  }): Promise<UserInvitationItem> {
+    const response = await fetch(`${this.baseUrl}/auth/invitations`, {
+      method: 'POST',
+      headers: this.getAuthHeaders(),
+      body: JSON.stringify(data),
+    });
+    if (!response.ok) await this.handleResponseError(response, 'Failed to create invitation');
+    return await response.json();
+  }
+
+  async listInvitations(): Promise<UserInvitationItem[]> {
+    const response = await fetch(`${this.baseUrl}/auth/invitations`, {
+      headers: this.getAuthHeaders(),
+    });
+    if (!response.ok) await this.handleResponseError(response, 'Failed to load invitations');
+    return await response.json();
+  }
+
+  async revokeInvitation(inviteId: number): Promise<UserInvitationItem> {
+    const response = await fetch(`${this.baseUrl}/auth/invitations/${inviteId}/revoke`, {
+      method: 'POST',
+      headers: this.getAuthHeaders(),
+    });
+    if (!response.ok) await this.handleResponseError(response, 'Failed to revoke invitation');
+    return await response.json();
+  }
+
+  async requestContactVerificationOtp(identifier: string, channel?: 'email' | 'sms'): Promise<any> {
+    const response = await fetch(`${this.baseUrl}/auth/verify-contact/request-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, channel }),
+    });
+    if (!response.ok) await this.handleResponseError(response, 'Failed to send verification OTP');
+    return await response.json();
+  }
+
+  async confirmContactVerificationOtp(identifier: string, otp: string): Promise<any> {
+    const response = await fetch(`${this.baseUrl}/auth/verify-contact/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, otp }),
+    });
+    if (!response.ok) await this.handleResponseError(response, 'OTP verification failed');
+    return await response.json();
+  }
+
+  // ==========================================
+  // --- PLATFORM & DEVELOPER CONSOLE API ---
+  // ==========================================
+
+  private getPlatformHeaders(): HeadersInit {
+    const token = localStorage.getItem('bandhsetu_platform_token');
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    return headers;
+  }
+
+  private async platformFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+    const response = await fetch(`${this.baseUrl}${path}`, {
+      ...options,
+      headers: { ...this.getPlatformHeaders(), ...(options.headers || {}) },
+    });
+    if (response.status === 401) {
+      localStorage.removeItem('bandhsetu_platform_token');
+      window.dispatchEvent(new CustomEvent('bandhsetu:platform_unauthorized'));
+      const errData = await response.json().catch(() => ({}));
+      throw new Error(errData.detail || 'Platform session expired.');
+    }
+    if (!response.ok) await this.handleResponseError(response, 'Platform request failed');
+    return await response.json();
+  }
+
+  async platformLogin(email: string, password: string): Promise<PlatformMfaChallenge> {
+    const response = await fetch(`${this.baseUrl}/platform/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    if (!response.ok) await this.handleResponseError(response, 'Platform login failed');
+    return await response.json();
+  }
+
+  async platformVerifyMfa(challenge_token: string, code: string): Promise<PlatformTokenResponse> {
+    const response = await fetch(`${this.baseUrl}/platform/auth/verify-mfa`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ challenge_token, code }),
+    });
+    if (!response.ok) await this.handleResponseError(response, 'MFA verification failed');
+    return await response.json();
+  }
+
+  async getPlatformMe(): Promise<PlatformUserProfile> {
+    return await this.platformFetch<PlatformUserProfile>('/platform/auth/me');
+  }
+
+  async platformLogout(): Promise<void> {
+    try {
+      await this.platformFetch('/platform/auth/logout', { method: 'POST' });
+    } catch {
+      // Ignore network errors on logout
+    } finally {
+      localStorage.removeItem('bandhsetu_platform_token');
+    }
+  }
+
+  async getPlatformOverview(): Promise<PlatformOverviewData> {
+    return await this.platformFetch<PlatformOverviewData>('/platform/telemetry/overview');
+  }
+
+  async getPlatformHealth(): Promise<PlatformSystemHealthData> {
+    return await this.platformFetch<PlatformSystemHealthData>('/platform/telemetry/health');
+  }
+
+  async getPlatformPerformance(range: '1h' | '24h' | '7d' | '30d' = '24h'): Promise<PlatformPerformanceData> {
+    return await this.platformFetch<PlatformPerformanceData>(`/platform/telemetry/performance?range=${range}`);
+  }
+
+  async getPlatformErrors(): Promise<PlatformErrorsData> {
+    return await this.platformFetch<PlatformErrorsData>('/platform/telemetry/errors');
+  }
+
+  async getPlatformAlerts(): Promise<PlatformAlertsData> {
+    return await this.platformFetch<PlatformAlertsData>('/platform/telemetry/alerts');
+  }
+
+  async getPlatformUsage(): Promise<PlatformUsageData> {
+    return await this.platformFetch<PlatformUsageData>('/platform/telemetry/usage');
+  }
+
+  async getPlatformCompanyMetadata(): Promise<PlatformCompanyMetadataItem[]> {
+    return await this.platformFetch<PlatformCompanyMetadataItem[]>('/platform/companies/metadata');
+  }
+
+  async getPlatformAuditLogs(limit = 50): Promise<PlatformAuditLogItem[]> {
+    return await this.platformFetch<PlatformAuditLogItem[]>(`/platform/audit-logs?limit=${limit}`);
+  }
+
+  async acknowledgePlatformAlert(alertId: number): Promise<{ id: number; status: string; acknowledged_at_ist: string }> {
+    return await this.platformFetch(`/platform/alerts/${alertId}/acknowledge`, { method: 'POST' });
+  }
+
+  async resolvePlatformAlert(alertId: number, resolution_note?: string): Promise<{ id: number; status: string; resolved_at_ist: string }> {
+    return await this.platformFetch(`/platform/alerts/${alertId}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify({ resolution_note }),
+    });
+  }
+
+  async getPlatformAlertRules(): Promise<AlertRuleConfigItem[]> {
+    return await this.platformFetch<AlertRuleConfigItem[]>('/platform/alert-rules');
+  }
+
+  async updatePlatformAlertRule(
+    ruleKey: string,
+    payload: Partial<Pick<AlertRuleConfigItem, 'enabled' | 'severity' | 'threshold_value' | 'evaluation_window_minutes' | 'min_sample_count' | 'consecutive_failures_required' | 'cooldown_minutes'>>
+  ): Promise<AlertRuleConfigItem> {
+    return await this.platformFetch<AlertRuleConfigItem>(`/platform/alert-rules/${ruleKey}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async getPlatformIncidents(): Promise<PlatformIncidentItem[]> {
+    return await this.platformFetch<PlatformIncidentItem[]>('/platform/incidents');
+  }
+
+  async createPlatformIncident(payload: {
+    title: string;
+    severity: 'WARNING' | 'CRITICAL';
+    source_alert_id?: number;
+    assigned_to_id?: number;
+    root_cause?: string;
+  }): Promise<PlatformIncidentItem> {
+    return await this.platformFetch<PlatformIncidentItem>('/platform/incidents', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async getPlatformIncidentDetail(incidentId: number): Promise<PlatformIncidentDetail> {
+    return await this.platformFetch<PlatformIncidentDetail>(`/platform/incidents/${incidentId}`);
+  }
+
+  async updatePlatformIncident(
+    incidentId: number,
+    payload: {
+      status?: 'Open' | 'Investigating' | 'Mitigated' | 'Resolved';
+      assigned_to_id?: number;
+      root_cause?: string;
+      resolution_summary?: string;
+    }
+  ): Promise<PlatformIncidentItem> {
+    return await this.platformFetch<PlatformIncidentItem>(`/platform/incidents/${incidentId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async addPlatformIncidentNote(incidentId: number, note: string): Promise<{ id: number; author_name: string; note: string; created_at_ist: string }> {
+    return await this.platformFetch(`/platform/incidents/${incidentId}/notes`, {
+      method: 'POST',
+      body: JSON.stringify({ note }),
+    });
+  }
+
+  async getPlatformNotifications(): Promise<PlatformNotificationItem[]> {
+    return await this.platformFetch<PlatformNotificationItem[]>('/platform/notifications');
+  }
+
+  async getPlatformNotificationSettings(): Promise<PlatformNotificationSettingsResponse> {
+    return await this.platformFetch<PlatformNotificationSettingsResponse>('/platform/notifications/settings');
+  }
+
+  async updatePlatformNotificationSettings(
+    payload: Partial<Pick<PlatformNotificationSettingsResponse['settings'], 'email_enabled' | 'notify_on_recovery' | 'external_monitor_enabled'>>
+  ): Promise<{ message: string }> {
+    return await this.platformFetch('/platform/notifications/settings', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async sendPlatformTestEmail(to_email?: string): Promise<{ status: string; recipient_masked: string }> {
+    return await this.platformFetch('/platform/notifications/test', {
+      method: 'POST',
+      body: JSON.stringify(to_email ? { to_email } : {}),
+    });
+  }
+
+  async retryPlatformNotification(notificationId: number): Promise<{ id: number; delivery_status: string }> {
+    return await this.platformFetch(`/platform/notifications/${notificationId}/retry`, {
+      method: 'POST',
+    });
+  }
+
+  async getPlatformSaasOverview(): Promise<PlatformSaasOverviewData> {
+    return await this.platformFetch<PlatformSaasOverviewData>('/platform/telemetry/saas-overview');
+  }
+
+  async getPlatformCompanyDirectory(params: {
+    search?: string;
+    status?: 'Active' | 'Suspended' | '';
+    page?: number;
+    page_size?: number;
+  }): Promise<PaginatedResponse<PlatformCompanyDirectoryItem>> {
+    const qs = new URLSearchParams();
+    if (params.search) qs.set('search', params.search);
+    if (params.status) qs.set('status', params.status);
+    qs.set('page', String(params.page || 1));
+    qs.set('page_size', String(params.page_size || 20));
+    return await this.platformFetch<PaginatedResponse<PlatformCompanyDirectoryItem>>(
+      `/platform/companies/directory?${qs.toString()}`
+    );
+  }
+
+  async suspendPlatformCompany(
+    companyId: number,
+    reason: string,
+    confirm_password: string
+  ): Promise<{ id: number; code: string; name: string; status: string; suspension_reason?: string }> {
+    return await this.platformFetch(`/platform/companies/${companyId}/suspend`, {
+      method: 'POST',
+      body: JSON.stringify({ reason, confirm_password }),
+    });
+  }
+
+  async reactivatePlatformCompany(
+    companyId: number,
+    reason: string,
+    confirm_password: string
+  ): Promise<{ id: number; code: string; name: string; status: string }> {
+    return await this.platformFetch(`/platform/companies/${companyId}/reactivate`, {
+      method: 'POST',
+      body: JSON.stringify({ reason, confirm_password }),
+    });
+  }
+
+  async getPlatformPermissionCatalog(): Promise<PlatformPermissionCatalogItem[]> {
+    return await this.platformFetch<PlatformPermissionCatalogItem[]>('/platform/permissions/catalog');
+  }
+
+  async getPlatformUsers(): Promise<PlatformUserProfile[]> {
+    return await this.platformFetch<PlatformUserProfile[]>('/platform/users');
+  }
+
+  async createPlatformInvitation(payload: {
+    email: string;
+    full_name: string;
+    role?: string;
+    permissions: string[];
+  }): Promise<{ id: number; email: string; dev_invite_token?: string | null }> {
+    return await this.platformFetch('/platform/invitations', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async updatePlatformUser(
+    userId: number,
+    payload: {
+      role?: string;
+      permissions?: string[];
+      is_active?: boolean;
+      is_locked?: boolean;
+      lock_reason?: string;
+      confirm_password?: string;
+    }
+  ): Promise<PlatformUserProfile> {
+    return await this.platformFetch<PlatformUserProfile>(`/platform/users/${userId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async getPlatformUserSessions(userId: number): Promise<PlatformSessionItem[]> {
+    return await this.platformFetch<PlatformSessionItem[]>(`/platform/users/${userId}/sessions`);
+  }
+
+  async revokePlatformSession(sessionId: string): Promise<{ message: string; session_id: string }> {
+    return await this.platformFetch(`/platform/sessions/${sessionId}/revoke`, { method: 'POST' });
+  }
+
+  async searchPlatformAuditLogs(params: {
+    actor?: string;
+    action?: string;
+    target?: string;
+    result?: 'Success' | 'Blocked' | '';
+    audit_ref?: string;
+    page?: number;
+    page_size?: number;
+  }): Promise<PaginatedResponse<PlatformAuditLogItem>> {
+    const qs = new URLSearchParams();
+    if (params.actor) qs.set('actor', params.actor);
+    if (params.action) qs.set('action', params.action);
+    if (params.target) qs.set('target', params.target);
+    if (params.result) qs.set('result', params.result);
+    if (params.audit_ref) qs.set('audit_ref', params.audit_ref);
+    qs.set('page', String(params.page || 1));
+    qs.set('page_size', String(params.page_size || 25));
+    return await this.platformFetch<PaginatedResponse<PlatformAuditLogItem>>(
+      `/platform/audit-logs?${qs.toString()}`
+    );
+  }
+}
+
+export interface PlatformUserProfile {
+  id: number;
+  email: string;
+  full_name: string;
+  role: 'PLATFORM_OWNER' | 'PLATFORM_DEVELOPER';
+  permissions: string[];
+  is_active: boolean;
+  is_locked: boolean;
+  last_login_at?: string | null;
+  last_login_ip?: string | null;
+  created_at: string;
+}
+
+export interface PlatformMfaChallenge {
+  mfa_required: boolean;
+  challenge_token: string;
+  masked_recipient: string;
+  expires_in_seconds: number;
+  message: string;
+  dev_mfa_code?: string | null;
+}
+
+export interface PlatformTokenResponse {
+  access_token: string;
+  token_type: string;
+  scope: string;
+  user: PlatformUserProfile;
+}
+
+export interface PlatformOverviewData {
+  system_status: string;
+  api_availability_pct?: number | null;
+  avg_response_time_ms?: number | null;
+  error_count: number;
+  active_platform_users: number;
+  active_companies: number;
+  recent_critical_alerts: { severity: string; title: string; timestamp_ist: string }[];
+  timestamp_ist: string;
+}
+
+export interface PlatformSystemHealthData {
+  backend_status: string;
+  database_connected: boolean;
+  database_latency_ms: number;
+  server_uptime_seconds?: number | null;
+  last_successful_health_check_ist?: string | null;
+  backup_status?: string | null;
+  recent_incidents: { severity: string; service: string; message: string; timestamp_ist: string }[];
+  internal_checks_last_24h?: {
+    total: number;
+    healthy: number;
+    failed: number;
+    internal_availability_pct?: number | null;
+  };
+  external_monitor_configured?: boolean;
+  monitoring_note?: string;
+}
+
+export interface PlatformPerformanceData {
+  range?: '1h' | '24h' | '7d' | '30d';
+  request_count: number;
+  avg_response_time_ms?: number | null;
+  p95_response_time_ms?: number | null;
+  error_rate_pct?: number | null;
+  total_4xx?: number;
+  total_5xx?: number;
+  status_distribution: Record<string, number>;
+  slow_endpoints: { endpoint: string; request_count: number; avg_ms: number; max_ms: number; error_count: number }[];
+  time_series?: {
+    bucket_start_ist: string;
+    request_count: number;
+    avg_latency_ms: number;
+    errors_4xx: number;
+    errors_5xx: number;
+  }[];
+}
+
+export interface PlatformErrorsData {
+  total_5xx: number;
+  total_4xx: number;
+  errors: {
+    fingerprint?: string;
+    error_type?: string;
+    request_id: string;
+    trace_id?: string;
+    occurrence_count?: number;
+    severity: string;
+    endpoint: string;
+    status_code: number;
+    timestamp_ist: string;
+    first_seen_ist?: string;
+    last_seen_ist?: string;
+    summary: string;
+  }[];
+}
+
+export interface PlatformAlertItem {
+  id: number;
+  alert_key: string;
+  severity: string;
+  status: string;
+  title: string;
+  message: string;
+  metric_value?: number | null;
+  threshold_value?: number | null;
+  occurrence_count?: number;
+  reopened_count?: number;
+  acknowledged_by?: string | null;
+  acknowledged_at_ist?: string | null;
+  resolution_note?: string | null;
+  related_trace_id?: string | null;
+  related_error_fingerprint?: string | null;
+  triggered_at_ist: string;
+  last_seen_at_ist: string;
+  resolved_at_ist?: string | null;
+}
+
+export interface PlatformAlertsData {
+  active_alerts: PlatformAlertItem[];
+  resolved_alerts: PlatformAlertItem[];
+}
+
+export interface AlertRuleConfigItem {
+  rule_key: string;
+  display_name: string;
+  description: string;
+  severity: 'WARNING' | 'CRITICAL';
+  enabled: boolean;
+  threshold_value: number;
+  evaluation_window_minutes: number;
+  min_sample_count: number;
+  consecutive_failures_required: number;
+  cooldown_minutes: number;
+  updated_at_ist?: string;
+}
+
+export interface PlatformIncidentItem {
+  id: number;
+  title: string;
+  severity: 'WARNING' | 'CRITICAL';
+  status: 'Open' | 'Investigating' | 'Mitigated' | 'Resolved';
+  source_alert_id?: number | null;
+  source_alert_key?: string | null;
+  assigned_to_id?: number | null;
+  assigned_to_name?: string | null;
+  created_by_name?: string | null;
+  root_cause?: string | null;
+  resolution_summary?: string | null;
+  started_at_ist: string;
+  acknowledged_at_ist?: string | null;
+  resolved_at_ist?: string | null;
+  duration_seconds: number;
+}
+
+export interface PlatformIncidentDetail extends PlatformIncidentItem {
+  notes: { id: number; author_name: string; note: string; created_at_ist: string }[];
+  related_errors: {
+    fingerprint: string;
+    error_type: string;
+    endpoint: string;
+    summary: string;
+    occurrence_count: number;
+    last_seen_ist: string;
+  }[];
+}
+
+export interface PlatformNotificationItem {
+  id: number;
+  alert_id?: number | null;
+  notification_type?: string;
+  channel: string;
+  recipient: string;
+  title: string;
+  message: string;
+  delivery_status: string;
+  failure_reason?: string | null;
+  retry_count?: number;
+  max_retries?: number;
+  next_retry_at_ist?: string | null;
+  created_at_ist: string;
+  sent_at_ist?: string | null;
+}
+
+export interface PlatformNotificationSettingsResponse {
+  settings: {
+    email_enabled: boolean;
+    notify_on_recovery: boolean;
+    external_monitor_enabled: boolean;
+    external_monitor_provider: string;
+    last_external_check_at_ist?: string | null;
+  };
+  smtp_status: {
+    connected: boolean;
+    sender_email: string;
+    owner_recipients: string[];
+  };
+}
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  has_next: boolean;
+  has_prev: boolean;
+}
+
+export interface PlatformSaasOverviewData {
+  total_companies: number;
+  active_companies: number;
+  suspended_companies: number;
+  total_registered_users: number;
+  daily_active_users_24h: number;
+  weekly_active_users_7d: number;
+  monthly_active_users_30d: number;
+  new_company_registrations_30d: { date: string; count: number }[];
+  platform_usage_trends: { feature: string; hits: number }[];
+  subscription_metrics?: null;
+  subscription_note: string;
+}
+
+export interface PlatformCompanyDirectoryItem {
+  id: number;
+  code: string;
+  name: string;
+  status: string;
+  suspension_reason?: string | null;
+  registered_users: number;
+  last_activity_at?: string | null;
+  created_at: string;
+}
+
+export interface PlatformPermissionCatalogItem {
+  key: string;
+  name: string;
+  description: string;
+}
+
+export interface PlatformSessionItem {
+  session_id: string;
+  ip_address?: string | null;
+  device_label?: string | null;
+  is_active: boolean;
+  revoke_reason?: string | null;
+  created_at: string;
+  last_activity_at: string;
+  expires_at: string;
+}
+
+export interface PlatformUsageData {
+  daily_active_users: number;
+  weekly_active_users: number;
+  monthly_active_users: number;
+  active_companies: number;
+  most_used_features: { endpoint: string; request_count: number; avg_ms: number }[];
+  peak_usage_periods: { period: string; requests: number }[];
+}
+
+export interface PlatformCompanyMetadataItem {
+  id: number;
+  code: string;
+  name: string;
+  status: string;
+  is_deleted: boolean;
+  registered_users: number;
+  created_at: string;
+}
+
+export interface PlatformAuditLogItem {
+  id: number;
+  audit_ref: string;
+  actor: string;
+  actor_role: string;
+  action: string;
+  target: string;
+  result: string;
+  ip_address?: string | null;
+  timestamp_ist: string;
+}
+
+export interface UserSessionItem {
+  session_id: string;
+  ip_address?: string | null;
+  device_label?: string | null;
+  user_agent?: string | null;
+  is_active: boolean;
+  is_current: boolean;
+  created_at: string;
+  last_activity_at: string;
+  expires_at: string;
+}
+
+export interface SecurityAlertItem {
+  id: number;
+  action: string;
+  ip_address?: string | null;
+  user_agent?: string | null;
+  details?: string | null;
+  timestamp_ist: string;
+  created_at: string;
+}
+
+export interface UserInvitationItem {
+  id: number;
+  business_id: number;
+  invited_by_id?: number | null;
+  email?: string | null;
+  phone?: string | null;
+  full_name: string;
+  role: string;
+  access_start_time: string;
+  access_end_time: string;
+  status: string;
+  expires_at: string;
+  accepted_at?: string | null;
+  created_at: string;
+  dev_invite_token?: string | null;
 }
 
 // --- STEP 6: ANALYTICS & REPORTING INTERFACES ---

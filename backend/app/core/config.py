@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str = "bandhej-super-secret-key-change-in-production-min32chars"
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 14  # 14 hours
+    SESSION_INACTIVITY_TIMEOUT_MINUTES: int = 30  # Auto-expire inactive sessions after 30 mins
+    INVITATION_EXPIRE_HOURS: int = 48  # User invitations expire after 48 hours
+    MAX_FAILED_LOGIN_ATTEMPTS: int = 5  # Lock login temporarily after 5 consecutive failures
+    LOGIN_LOCKOUT_MINUTES: int = 15  # 15-minute cooldown after brute-force lockout
 
     # Supabase Configuration
     SUPABASE_URL: str = "https://placeholder-supabase-id.supabase.co"
@@ -70,6 +74,17 @@ class Settings(BaseSettings):
     # Regional & Business Settings
     DEFAULT_CURRENCY: str = "INR"
     TIMEZONE: str = "Asia/Kolkata"
+
+    # Persistent Telemetry & Operational Alerting (Developer Dashboard Stage 2)
+    TELEMETRY_FLUSH_INTERVAL_SECONDS: int = 15
+    TELEMETRY_RETENTION_DAYS: int = 30
+    HEALTH_CHECK_RETENTION_DAYS: int = 14
+    ALERT_ERROR_RATE_THRESHOLD_PCT: float = 5.0
+    ALERT_LATENCY_THRESHOLD_MS: float = 500.0
+    ALERT_REPEATED_ERROR_THRESHOLD: int = 5
+    ALERT_COOLDOWN_MINUTES: int = 15
+    PLATFORM_ALERT_EMAILS: Optional[str] = None
+    EXTERNAL_MONITOR_SECRET: Optional[str] = None
 
     # SMTP Email Configuration (100% Free Lifetime Email OTP Delivery)
     SMTP_HOST: str = "smtp.gmail.com"

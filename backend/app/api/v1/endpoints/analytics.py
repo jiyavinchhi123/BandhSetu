@@ -1,12 +1,13 @@
 from datetime import date
 from typing import Optional, Annotated
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.models.user import User
 from app.api.deps import require_admin, require_manager_or_admin
 from app.services.analytics_service import AnalyticsService
+from app.services.access_control_service import access_control_service
 from app.schemas.analytics import (
     DashboardMetricsResponse,
     ReportResponse,
@@ -88,6 +89,7 @@ def get_report_data(
     summary="Export report data as CSV file",
 )
 def export_report_csv(
+    request: Request,
     report_type: Annotated[str, Query(description="Report type identifier")] = "worker-wise",
     date_preset: Annotated[Optional[str], Query(description="Quick date preset")] = None,
     start_date: Annotated[Optional[date], Query(description="Start date")] = None,
@@ -113,6 +115,17 @@ def export_report_csv(
     from app.models.company import Company
     company = db.query(Company).filter(Company.id == biz_id).first()
     comp_name = company.name if company else "BandhSetu"
+
+    client_ip = request.client.host if request.client else "unknown"
+    access_control_service.log_audit(
+        db=db,
+        action="FINANCIAL_REPORT_EXPORTED",
+        user_id=current_user.id,
+        user_email=current_user.email,
+        user_role=current_user.role,
+        ip_address=client_ip,
+        details=f"Admin exported CSV report '{report_type}' for company {comp_name}."
+    )
 
     csv_content = AnalyticsService.export_report_csv(report_data, company_name=comp_name)
     today_str = date.today().strftime("%Y%m%d")

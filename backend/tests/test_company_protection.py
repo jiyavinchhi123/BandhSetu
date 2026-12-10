@@ -283,10 +283,22 @@ def test_company_deletion_strong_authorization_and_safety(db_session):
 
     # 3. Safety check: Cannot delete if active pieces in custody exist
     unique_del = datetime.now().strftime('%H%M%S%f')
+    safety_worker = Worker(
+        business_id=comp.id,
+        serial_number=f"SAFE-W-{unique_del}",
+        full_name="Safety Test Artisan",
+        phone=f"+9199{unique_del[:8]}",
+        town="Jamnagar",
+        status="Active",
+    )
+    db_session.add(safety_worker)
+    db_session.commit()
+    db_session.refresh(safety_worker)
+
     dist = WorkDistribution(
         business_id=comp.id,
         batch_code=f"SAFETY-TEST-{unique_del}",
-        worker_id=1,
+        worker_id=safety_worker.id,
         item_id=1,
         item_name_snapshot="Safety Test Saree",
         item_code_snapshot="STS-01",
@@ -296,6 +308,9 @@ def test_company_deletion_strong_authorization_and_safety(db_session):
         quantity_returned=0,
         quantity_rejected=0,
         quantity_pending=20,  # Pieces pending in custody!
+        total_gross_wage=5000.0,
+        net_payable=5000.0,
+        due_date=date.today(),
         status="Issued"
     )
     db_session.add(dist)

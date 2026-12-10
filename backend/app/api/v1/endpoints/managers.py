@@ -351,7 +351,7 @@ def delete_manager(
     client_ip = request.client.host if request.client else "unknown"
     mgr_email = manager.email
 
-    db.query(AuditLog).filter(AuditLog.user_id == manager.id).delete()
+    # Preserve all historical AuditLog records; only remove the manager user record
     db.delete(manager)
     db.commit()
 
