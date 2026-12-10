@@ -41,7 +41,7 @@ import { Button, Card, Badge, Input, LoadingSpinner } from '../components/ui';
 import { ItemSearchSelect } from '../components/common/ItemSearchSelect';
 import { MaterialDebitCreditLedger } from '../components/ledger/MaterialDebitCreditLedger';
 import { MoneyDebitCreditLedger } from '../components/ledger/MoneyDebitCreditLedger';
-import { formatINR, formatIndianDate } from '../utils/formatters';
+import { formatINR, formatIndianDate, formatTelHref } from '../utils/formatters';
 import { useToast } from '../hooks/useToast';
 import { useLanguage } from '../context/LanguageContext';
 import { translateEntityName } from '../utils/translations';
@@ -463,10 +463,27 @@ export const WorkerProfile: React.FC = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 pt-0.5">
-                <span className="flex items-center gap-1.5 font-mono">
-                  <Phone className="w-3.5 h-3.5 text-slate-400" />
-                  {worker.phone}
-                </span>
+                {(() => {
+                  const telHref = formatTelHref(worker.phone);
+                  if (!telHref) {
+                    return (
+                      <span className="flex items-center gap-1.5 font-mono">
+                        <Phone className="w-3.5 h-3.5 text-slate-400" />
+                        {worker.phone || '-'}
+                      </span>
+                    );
+                  }
+                  return (
+                    <a
+                      href={telHref}
+                      aria-label={`Call ${worker.full_name} at ${worker.phone}`}
+                      className="flex items-center gap-1.5 font-mono hover:text-[#A20D38] transition-colors"
+                    >
+                      <Phone className="w-3.5 h-3.5 text-slate-400" />
+                      <span>{worker.phone}</span>
+                    </a>
+                  );
+                })()}
                 <span className="flex items-center gap-1.5">
                   <MapPin className="w-3.5 h-3.5 text-slate-400" />
                   {translateEntityName(worker.town || worker.village || 'Gujarat', language)}

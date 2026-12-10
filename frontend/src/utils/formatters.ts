@@ -65,3 +65,30 @@ export function formatIndianDateTime(dateInput: string | Date | null | undefined
   return `${formatIndianDate(dateInput)}, ${formatIndianTime(dateInput)}`;
 }
 
+/**
+ * Validate and normalize a phone number into a safe `tel:` URI.
+ * Returns null if the number is missing or invalid.
+ */
+export function formatTelHref(phone: string | null | undefined): string | null {
+  if (!phone) return null;
+  const trimmed = phone.trim();
+  if (!trimmed) return null;
+
+  const hasPlus = trimmed.startsWith('+');
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length < 7 || digits.length > 15) {
+    return null;
+  }
+
+  if (hasPlus) {
+    return `tel:+${digits}`;
+  }
+  if (digits.length === 10) {
+    return `tel:+91${digits}`;
+  }
+  if (digits.length === 12 && digits.startsWith('91')) {
+    return `tel:+${digits}`;
+  }
+  return `tel:${digits}`;
+}
+

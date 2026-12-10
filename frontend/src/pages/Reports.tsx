@@ -26,7 +26,7 @@ import {
   PendingWorkDistributionItem,
   ArtisanPendingGroup,
 } from '../services/api';
-import { formatIndianDate } from '../utils/formatters';
+import { formatIndianDate, formatTelHref } from '../utils/formatters';
 import { useToast } from '../context/ToastContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
@@ -739,12 +739,27 @@ export const Reports: React.FC = () => {
                       <span>{translateEntityName(group.town, language)}</span>
                     </span>
 
-                    {group.phone && (
-                      <span className="text-xs text-slate-500 bg-white px-2 py-0.5 rounded-md border border-slate-200 flex items-center gap-1">
-                        <Phone className="w-3 h-3 text-slate-400" />
-                        <span>{group.phone}</span>
-                      </span>
-                    )}
+                    {group.phone && (() => {
+                      const telHref = formatTelHref(group.phone);
+                      if (!telHref) {
+                        return (
+                          <span className="text-xs text-slate-500 bg-white px-2 py-0.5 rounded-md border border-slate-200 flex items-center gap-1">
+                            <Phone className="w-3 h-3 text-slate-400" />
+                            <span>{group.phone}</span>
+                          </span>
+                        );
+                      }
+                      return (
+                        <a
+                          href={telHref}
+                          aria-label={`Call ${group.artisan_name} at ${group.phone}`}
+                          className="text-xs text-slate-500 hover:text-[#A20D38] bg-white px-2 py-0.5 rounded-md border border-slate-200 flex items-center gap-1 transition-colors"
+                        >
+                          <Phone className="w-3 h-3 text-slate-400" />
+                          <span>{group.phone}</span>
+                        </a>
+                      );
+                    })()}
 
                     {group.is_zero_submission && (
                       <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-rose-100 text-rose-800 border border-rose-200">

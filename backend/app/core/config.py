@@ -86,6 +86,11 @@ class Settings(BaseSettings):
     PLATFORM_ALERT_EMAILS: Optional[str] = None
     EXTERNAL_MONITOR_SECRET: Optional[str] = None
     REQUIRE_COMPANY_APPROVAL: bool = False
+    FRONTEND_URL: str = Field(
+        default="http://localhost:5173",
+        validation_alias=AliasChoices("FRONTEND_URL", "APP_BASE_URL", "PUBLIC_APP_URL"),
+    )
+    NOTIFY_OWNER_ON_COMPANY_REG: bool = True
 
     # SMTP Email Configuration (100% Free Lifetime Email OTP Delivery)
     SMTP_HOST: str = "smtp.gmail.com"

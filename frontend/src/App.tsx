@@ -1,5 +1,5 @@
 import React, { Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { ToastProvider } from './context/ToastContext';
 import { AuthProvider } from './context/AuthContext';
 import { PlatformAuthProvider, usePlatformAuth } from './context/PlatformAuthContext';
@@ -49,8 +49,20 @@ const HomeRoute: React.FC = () => {
 // Isolated Platform Guard: blocks unauthenticated or company-only sessions
 const PlatformRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isPlatformAuthenticated, isPlatformLoading } = usePlatformAuth();
+  const location = useLocation();
   if (isPlatformLoading) return <PageLoadingFallback />;
-  if (!isPlatformAuthenticated) return <Navigate to="/dev-console/login" replace />;
+  if (!isPlatformAuthenticated) {
+    const safeFrom =
+      location.pathname.startsWith('/dev-console') &&
+      location.pathname !== '/dev-console/login' &&
+      !location.pathname.includes('//')
+        ? location.pathname
+        : '/dev-console';
+    if (safeFrom !== '/dev-console') {
+      sessionStorage.setItem('bandhsetu_platform_next', safeFrom);
+    }
+    return <Navigate to="/dev-console/login" replace state={{ from: safeFrom }} />;
+  }
   return <>{children}</>;
 };
 
@@ -65,6 +77,14 @@ export const App: React.FC = () => {
                 <Routes>
                   {/* Isolated Internal Platform Console Routes (Hidden from company navigation) */}
                   <Route path="/dev-console/login" element={<DevConsoleLogin />} />
+                  <Route
+                    path="/dev-console/companies/:companyCode"
+                    element={
+                      <PlatformRoute>
+                        <DevConsole />
+                      </PlatformRoute>
+                    }
+                  />
                   <Route
                     path="/dev-console"
                     element={

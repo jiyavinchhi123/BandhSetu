@@ -20,7 +20,6 @@ import {
   Building2,
   Briefcase,
   MapPin,
-  Settings as SettingsIcon,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -28,7 +27,6 @@ import { Button, Input, Card } from '../components/ui';
 import { APP_NAME, APP_TAGLINE } from '../utils/constants';
 import { api } from '../services/api';
 import { BandhaniLogo } from '../components/common/BandhaniMotif';
-import { SMTPConfigModal } from '../components/auth/SMTPConfigModal';
 
 export const Login: React.FC = () => {
   const navigate = useNavigate();
@@ -85,7 +83,6 @@ export const Login: React.FC = () => {
   const [showConfirmNewPassword, setShowConfirmNewPassword] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [isForgotLoading, setIsForgotLoading] = useState(false);
-  const [showSmtpModal, setShowSmtpModal] = useState(false);
 
   // Countdown timer for OTP resend cooldown
   useEffect(() => {
@@ -1013,22 +1010,6 @@ export const Login: React.FC = () => {
                   >
                     {language === 'gu' ? 'ઇમેઇલ પર OTP મોકલો' : 'Send Code to Email'}
                   </Button>
-
-                  {/* Setup Gmail App Password Link */}
-                  <div className="pt-2 text-center">
-                    <button
-                      type="button"
-                      onClick={() => setShowSmtpModal(true)}
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#A20D38] hover:text-[#880D32] hover:underline transition-colors cursor-pointer"
-                    >
-                      <SettingsIcon className="w-3.5 h-3.5" />
-                      <span>
-                        {language === 'gu'
-                          ? 'Gmail App Password સેટ કરો (અસલી ઇમેઇલ માટે)'
-                          : '⚙️ Setup Gmail App Password (For Real Emails)'}
-                      </span>
-                    </button>
-                  </div>
                 </form>
               )}
 
@@ -1097,22 +1078,6 @@ export const Login: React.FC = () => {
                   >
                     {language === 'gu' ? 'ચકાસણી કરો' : 'Verify & Continue'}
                   </Button>
-
-                  {/* Didn't receive live email helper */}
-                  <div className="pt-2 text-center">
-                    <button
-                      type="button"
-                      onClick={() => setShowSmtpModal(true)}
-                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#786773] hover:text-[#A20D38] hover:underline transition-colors cursor-pointer"
-                    >
-                      <SettingsIcon className="w-3 h-3 text-[#A20D38]" />
-                      <span>
-                        {language === 'gu'
-                          ? 'ઇનબૉક્સમાં ઇમેઇલ નથી આવ્યો? Gmail App Password ઉમેરો'
-                          : "Didn't receive email in inbox? Add Gmail App Password"}
-                      </span>
-                    </button>
-                  </div>
                 </form>
               )}
 
@@ -1249,19 +1214,6 @@ export const Login: React.FC = () => {
           © 2026 BandhSetu | All Rights Reserved | Made with <span className="text-[#A20D38]">❤️</span> by Jiya Vinchhi
         </p>
       </div>
-
-      {/* Gmail SMTP Configuration Modal */}
-      <SMTPConfigModal
-        isOpen={showSmtpModal}
-        onClose={() => setShowSmtpModal(false)}
-        onSaved={(cfg) => {
-          setSuccessMessage(
-            language === 'gu'
-              ? `Gmail SMTP સફળતાપૂર્વક કનેક્ટ થયું (${cfg.masked_user})! હવે અસલી ઇમેઇલ આવશે.`
-              : `Gmail SMTP connected successfully (${cfg.masked_user})! Real OTP emails are now enabled.`
-          );
-        }}
-      />
     </div>
   );
 };

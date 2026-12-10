@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   Activity,
   Server,
@@ -14,6 +15,7 @@ import {
   Bell,
   Sliders,
   Users,
+  ArrowLeft,
 } from 'lucide-react';
 import { Card, Button, Badge, LoadingSpinner, EmptyState } from '../components/ui';
 import { usePlatformAuth } from '../context/PlatformAuthContext';
@@ -54,8 +56,12 @@ type SectionId =
 
 export const DevConsole: React.FC = () => {
   const { platformUser, logoutPlatform, hasPermission } = usePlatformAuth();
+  const { companyCode } = useParams<{ companyCode?: string }>();
+  const navigate = useNavigate();
 
-  const [activeSection, setActiveSection] = useState<SectionId>('overview');
+  const [activeSection, setActiveSection] = useState<SectionId>(companyCode ? 'companies' : 'overview');
+  const [deepLinkedCompany, setDeepLinkedCompany] = useState<PlatformCompanyDirectoryItem | null>(null);
+  const [deepLinkError, setDeepLinkError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -198,6 +204,23 @@ export const DevConsole: React.FC = () => {
             })
             .then(setCompanyDir)
         );
+        if (companyCode) {
+          tasks.push(
+            api
+              .getPlatformCompanyByCode(companyCode)
+              .then((item) => {
+                setDeepLinkedCompany(item);
+                setDeepLinkError(null);
+              })
+              .catch((err: any) => {
+                setDeepLinkedCompany(null);
+                setDeepLinkError(err?.message || `Unable to load company ${companyCode}.`);
+              })
+          );
+        } else {
+          setDeepLinkedCompany(null);
+          setDeepLinkError(null);
+        }
       }
       await Promise.all(tasks);
     } catch (err: any) {
@@ -213,6 +236,7 @@ export const DevConsole: React.FC = () => {
     isOwner,
     canPlatformUsers,
     canCompanies,
+    companyCode,
     perfRange,
     compSearch,
     compStatusFilter,
@@ -224,6 +248,12 @@ export const DevConsole: React.FC = () => {
     auditSearchResult,
     auditPage,
   ]);
+
+  useEffect(() => {
+    if (companyCode) {
+      setActiveSection('companies');
+    }
+  }, [companyCode]);
 
   useEffect(() => {
     loadSectionData();
@@ -744,8 +774,134 @@ export const DevConsole: React.FC = () => {
               )}
 
               {/* 6. COMPANY DIRECTORY */}
+              {activeSection === 'companies' && !canCompanies && companyCode && (
+                <Card className="border-rose-200 bg-rose-50/60">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-serif text-base font-bold text-rose-900">Access Restricted</h2>
+                      <p className="text-xs text-rose-700 mt-1">
+                        Your platform account lacks the <code className="font-mono">companies:metadata</code> permission required to review {companyCode}.
+                      </p>
+                    </div>
+                    <Button size="sm" variant="outline" onClick={() => navigate('/dev-console')}>
+                      Back to Overview
+                    </Button>
+                  </div>
+                </Card>
+              )}
+
               {activeSection === 'companies' && canCompanies && (
                 <div className="space-y-4">
+                  {/* Deep-linked Company Registration Review Screen */}
+                  {companyCode && (
+                    <Card className="border-[#A50D3D]/30 bg-white">
+                      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#F0E1E1]">
+                        <div>
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-[#A50D3D]">
+                            Company Registration Review
+                          </p>
+                          <h2 className="font-serif text-lg font-bold text-[#30232A]">
+                            {deepLinkedCompany ? `${deepLinkedCompany.name} (${deepLinkedCompany.code})` : companyCode}
+                          </h2>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          icon={<ArrowLeft className="w-3.5 h-3.5" />}
+                          onClick={() => navigate('/dev-console')}
+                        >
+                          All Companies
+                        </Button>
+                      </div>
+
+                      {deepLinkError && (
+                        <div className="mt-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+                          <AlertCircle className="w-4 h-4 shrink-0" />
+                          <span>{deepLinkError}</span>
+                        </div>
+                      )}
+
+                      {deepLinkedCompany && (
+                        <div className="mt-4 space-y-4">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                            <div className="p-3 rounded-xl bg-[#FFF9F6] border border-[#F0E1E1]">
+                              <p className="text-[#786773] font-semibold uppercase text-[10px]">Company Name</p>
+                              <p className="font-bold text-[#30232A] mt-0.5">{deepLinkedCompany.name}</p>
+                            </div>
+                            <div className="p-3 rounded-xl bg-[#FFF9F6] border border-[#F0E1E1]">
+                              <p className="text-[#786773] font-semibold uppercase text-[10px]">Company ID</p>
+                              <p className="font-bold font-mono text-[#A50D3D] mt-0.5">{deepLinkedCompany.code}</p>
+                            </div>
+                            <div className="p-3 rounded-xl bg-[#FFF9F6] border border-[#F0E1E1]">
+                              <p className="text-[#786773] font-semibold uppercase text-[10px]">Registration Status</p>
+                              <div className="mt-1">
+                                <Badge
+                                  variant={
+                                    deepLinkedCompany.status === 'PENDING_REVIEW'
+                                      ? 'warning'
+                                      : deepLinkedCompany.status === 'ACTIVE' || deepLinkedCompany.status === 'Active'
+                                        ? 'success'
+                                        : 'danger'
+                                  }
+                                >
+                                  {deepLinkedCompany.status}
+                                </Badge>
+                              </div>
+                            </div>
+                            <div className="p-3 rounded-xl bg-[#FFF9F6] border border-[#F0E1E1]">
+                              <p className="text-[#786773] font-semibold uppercase text-[10px]">Registration Date</p>
+                              <p className="font-semibold text-[#30232A] mt-0.5">
+                                {new Date(deepLinkedCompany.created_at).toLocaleString()}
+                              </p>
+                            </div>
+                            <div className="p-3 rounded-xl bg-[#FFF9F6] border border-[#F0E1E1]">
+                              <p className="text-[#786773] font-semibold uppercase text-[10px]">Total Managers</p>
+                              <p className="font-bold text-[#30232A] mt-0.5">{deepLinkedCompany.manager_count ?? 0}</p>
+                            </div>
+                            <div className="p-3 rounded-xl bg-[#FFF9F6] border border-[#F0E1E1]">
+                              <p className="text-[#786773] font-semibold uppercase text-[10px]">Total Artisans</p>
+                              <p className="font-bold text-[#30232A] mt-0.5">{deepLinkedCompany.artisan_count ?? 0}</p>
+                            </div>
+                            {isOwner && deepLinkedCompany.owner_email && (
+                              <div className="p-3 rounded-xl bg-[#FFF9F6] border border-[#F0E1E1] sm:col-span-2 lg:col-span-3">
+                                <p className="text-[#786773] font-semibold uppercase text-[10px]">Company Owner (Owner-Only View)</p>
+                                <p className="font-semibold text-[#30232A] mt-0.5">
+                                  {deepLinkedCompany.owner_name || 'Primary Admin'} ({deepLinkedCompany.owner_email})
+                                </p>
+                              </div>
+                            )}
+                          </div>
+
+                          {canApproveCompanies && deepLinkedCompany.status === 'PENDING_REVIEW' && (
+                            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#F0E1E1]">
+                              <Button
+                                size="sm"
+                                onClick={() => {
+                                  setCompModal({ company: deepLinkedCompany, action: 'approve' });
+                                  setCompReason('');
+                                  setCompPassword('');
+                                }}
+                              >
+                                Approve Company
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="danger"
+                                onClick={() => {
+                                  setCompModal({ company: deepLinkedCompany, action: 'reject' });
+                                  setCompReason('');
+                                  setCompPassword('');
+                                }}
+                              >
+                                Reject Company
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </Card>
+                  )}
+
                   {/* Pending Review Companies Section */}
                   {companyDir && companyDir.items.some((c) => c.status === 'PENDING_REVIEW') && (
                     <Card>

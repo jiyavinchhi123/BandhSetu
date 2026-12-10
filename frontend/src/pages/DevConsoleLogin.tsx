@@ -1,12 +1,28 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ShieldCheck, Lock, Mail, KeyRound, AlertCircle } from 'lucide-react';
 import { Card, Button, Input } from '../components/ui';
 import { usePlatformAuth } from '../context/PlatformAuthContext';
 
 export const DevConsoleLogin: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { loginStep1, verifyMfaStep2 } = usePlatformAuth();
+
+  const resolveSafeRedirectTarget = (): string => {
+    const stateFrom = (location.state as { from?: string } | null)?.from;
+    const storedFrom = sessionStorage.getItem('bandhsetu_platform_next');
+    const candidate = stateFrom || storedFrom || '/dev-console';
+    if (
+      typeof candidate === 'string' &&
+      candidate.startsWith('/dev-console') &&
+      candidate !== '/dev-console/login' &&
+      !candidate.includes('//')
+    ) {
+      return candidate;
+    }
+    return '/dev-console';
+  };
 
   const [step, setStep] = useState<'credentials' | 'mfa'>('credentials');
   const [email, setEmail] = useState('');
@@ -41,7 +57,9 @@ export const DevConsoleLogin: React.FC = () => {
     setIsLoading(true);
     try {
       await verifyMfaStep2(challengeToken, mfaCode.trim());
-      navigate('/dev-console', { replace: true });
+      const target = resolveSafeRedirectTarget();
+      sessionStorage.removeItem('bandhsetu_platform_next');
+      navigate(target, { replace: true });
     } catch (err: any) {
       setError(err.message || 'MFA verification failed.');
     } finally {

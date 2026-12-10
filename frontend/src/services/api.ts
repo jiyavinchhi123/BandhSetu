@@ -1627,6 +1627,12 @@ export class ApiClient {
     );
   }
 
+  async getPlatformCompanyByCode(companyCode: string): Promise<PlatformCompanyDirectoryItem> {
+    return await this.platformFetch<PlatformCompanyDirectoryItem>(
+      `/platform/companies/by-code/${encodeURIComponent(companyCode)}`
+    );
+  }
+
   async approvePlatformCompany(
     companyId: number,
     confirm_password: string,

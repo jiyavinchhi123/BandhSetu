@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ShieldAlert, Clock, ArrowRight, PhoneCall, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Button, Card } from '../components/ui';
+import { formatTelHref } from '../utils/formatters';
 
 export const AccessLocked: React.FC = () => {
   const navigate = useNavigate();
@@ -71,9 +72,13 @@ export const AccessLocked: React.FC = () => {
           </div>
           <div className="flex items-center justify-between">
             <span>Workshop Emergency Contact:</span>
-            <span className="font-semibold text-[#A20D38] flex items-center gap-1 font-mono">
+            <a
+              href={formatTelHref('+91 94269 27175') || 'tel:+919426927175'}
+              aria-label="Call Workshop Emergency Contact +91 94269 27175"
+              className="font-semibold text-[#A20D38] flex items-center gap-1 font-mono hover:underline"
+            >
               <PhoneCall className="w-3.5 h-3.5" /> +91 94269 27175
-            </span>
+            </a>
           </div>
         </div>
 

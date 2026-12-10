@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { api, WorkerItem } from '../services/api';
 import { Button, Card, Badge, Input, LoadingSpinner } from '../components/ui';
-import { formatINR, formatIndianDate } from '../utils/formatters';
+import { formatINR, formatIndianDate, formatTelHref } from '../utils/formatters';
 import { useToast } from '../hooks/useToast';
 import { useLanguage } from '../context/LanguageContext';
 import { translateEntityName } from '../utils/translations';
@@ -309,10 +309,28 @@ export const Workers: React.FC = () => {
                       {worker.address ? ` – ${translateEntityName(worker.address, language)}` : ''}
                     </span>
                   </p>
-                  <p className="flex items-center gap-2 font-mono">
-                    <Phone className="w-4 h-4 text-[#A20D38] shrink-0" />
-                    <span>{worker.phone}</span>
-                  </p>
+                  {(() => {
+                    const telHref = formatTelHref(worker.phone);
+                    if (!telHref) {
+                      return (
+                        <p className="flex items-center gap-2 font-mono">
+                          <Phone className="w-4 h-4 text-[#A20D38] shrink-0" />
+                          <span>{worker.phone || '-'}</span>
+                        </p>
+                      );
+                    }
+                    return (
+                      <a
+                        href={telHref}
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label={`Call ${worker.full_name} at ${worker.phone}`}
+                        className="inline-flex items-center gap-2 font-mono hover:text-[#A20D38] transition-colors"
+                      >
+                        <Phone className="w-4 h-4 text-[#A20D38] shrink-0" />
+                        <span>{worker.phone}</span>
+                      </a>
+                    );
+                  })()}
                 </div>
 
                 {/* Financial Highlights: Pending Pieces & Payable Balance */}

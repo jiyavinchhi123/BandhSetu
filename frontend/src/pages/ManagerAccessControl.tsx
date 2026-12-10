@@ -19,7 +19,7 @@ import { api, UserProfile, AuditLogItem } from '../services/api';
 import { Button, Card, Badge, Input, LoadingSpinner, ConfirmDialog } from '../components/ui';
 import { useToast } from '../hooks/useToast';
 import { useLanguage } from '../context/LanguageContext';
-import { formatIndianDate, formatIndianDateTime } from '../utils/formatters';
+import { formatIndianDate, formatIndianDateTime, formatTelHref } from '../utils/formatters';
 import { translateEntityName } from '../utils/translations';
 
 export const ManagerAccessControl: React.FC = () => {
@@ -350,7 +350,20 @@ export const ManagerAccessControl: React.FC = () => {
                       {translateEntityName(m.full_name, language)}
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">{m.email}</p>
-                    {m.phone && <p className="text-xs text-slate-400 font-mono">{m.phone}</p>}
+                    {m.phone && (() => {
+                      const telHref = formatTelHref(m.phone);
+                      return telHref ? (
+                        <a
+                          href={telHref}
+                          aria-label={`Call ${m.full_name} at ${m.phone}`}
+                          className="text-xs text-slate-400 hover:text-[#A20D38] font-mono inline-block transition-colors"
+                        >
+                          {m.phone}
+                        </a>
+                      ) : (
+                        <p className="text-xs text-slate-400 font-mono">{m.phone}</p>
+                      );
+                    })()}
                   </div>
                 </div>
 

@@ -1,3 +1,4 @@
+import html
 import logging
 import os
 import smtplib
@@ -11,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.database.session import SessionLocal
-from app.models.platform_user import PLATFORM_OWNER_ROLE, PlatformUser
+from app.models.platform_user import PLATFORM_DEVELOPER_ROLE, PLATFORM_OWNER_ROLE, PlatformUser
 from app.models.telemetry import PlatformNotification, PlatformNotificationSettings
 from app.services.email_service import EmailService
 from app.utils.formatters import format_ist_datetime
@@ -115,6 +116,60 @@ class NotificationService:
         return emails
 
     @staticmethod
+    def get_company_registration_recipients(db: Session) -> List[str]:
+        """
+        Returns registered active Platform Developer email addresses for new company
+        registration review notifications, plus Platform Owner(s) when
+        NOTIFY_OWNER_ON_COMPANY_REG is enabled.
+        """
+        raw_env = (settings.PLATFORM_ALERT_EMAILS or "").strip()
+        if raw_env:
+            emails: List[str] = []
+            seen = set()
+            for item in raw_env.split(","):
+                clean = item.strip().lower()
+                if "@" in clean and clean not in seen:
+                    seen.add(clean)
+                    emails.append(clean)
+            return emails
+
+        emails: List[str] = []
+        seen = set()
+
+        devs = (
+            db.query(PlatformUser.email)
+            .filter(
+                PlatformUser.role == PLATFORM_DEVELOPER_ROLE,
+                PlatformUser.is_active == True,
+                PlatformUser.is_locked == False,
+            )
+            .all()
+        )
+        for (dev_email,) in devs:
+            clean = (dev_email or "").strip().lower()
+            if "@" in clean and clean not in seen:
+                seen.add(clean)
+                emails.append(clean)
+
+        if settings.NOTIFY_OWNER_ON_COMPANY_REG:
+            owners = (
+                db.query(PlatformUser.email)
+                .filter(
+                    PlatformUser.role == PLATFORM_OWNER_ROLE,
+                    PlatformUser.is_active == True,
+                    PlatformUser.is_locked == False,
+                )
+                .all()
+            )
+            for (owner_email,) in owners:
+                clean = (owner_email or "").strip().lower()
+                if "@" in clean and clean not in seen:
+                    seen.add(clean)
+                    emails.append(clean)
+
+        return emails
+
+    @staticmethod
     def _is_duplicate(db: Session, dedup_key: str, channel: str, cooldown_minutes: int) -> bool:
         cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=max(1, cooldown_minutes))
         existing = (
@@ -141,6 +196,8 @@ class NotificationService:
         title: str,
         sanitized_message: str,
         cooldown_minutes: Optional[int] = None,
+        custom_html: Optional[str] = None,
+        custom_text: Optional[str] = None,
     ) -> None:
         now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
         cfg = cls.get_or_create_settings(db)
@@ -174,11 +231,20 @@ class NotificationService:
         if not smtp_cfg["configured"]:
             return
 
-        recipients = cls.get_effective_recipients(db, severity=severity)
+        if notification_type == "COMPANY_REGISTRATION":
+            recipients = cls.get_company_registration_recipients(db)
+        else:
+            recipients = cls.get_effective_recipients(db, severity=severity)
         for email_addr in recipients:
             email_dedup = f"{dedup_key}:{email_addr}"
             if cls._is_duplicate(db, email_dedup, "email", eff_cooldown):
                 continue
+
+            extra_kwargs: Dict[str, Any] = {}
+            if custom_html is not None:
+                extra_kwargs["custom_html"] = custom_html
+            if custom_text is not None:
+                extra_kwargs["custom_text"] = custom_text
 
             ok, err_msg = cls._send_smtp_alert_email(
                 email_addr,
@@ -187,6 +253,7 @@ class NotificationService:
                 sanitized_message,
                 notification_type=notification_type,
                 smtp_cfg=smtp_cfg,
+                **extra_kwargs,
             )
             max_r = max(0, int(cfg.max_retries))
             db.add(
@@ -266,6 +333,8 @@ class NotificationService:
         severity: str,
         title: str,
         sanitized_message: str,
+        custom_html: Optional[str] = None,
+        custom_text: Optional[str] = None,
     ) -> None:
         """
         Fire-and-forget asynchronous dispatch so business requests and crash
@@ -282,6 +351,8 @@ class NotificationService:
                     severity=severity,
                     title=title,
                     sanitized_message=sanitized_message,
+                    custom_html=custom_html,
+                    custom_text=custom_text,
                 )
                 db.commit()
             except Exception as exc:
@@ -302,6 +373,8 @@ class NotificationService:
                     severity=severity,
                     title=title,
                     sanitized_message=sanitized_message,
+                    custom_html=custom_html,
+                    custom_text=custom_text,
                 )
                 db.commit()
             except Exception as exc:
@@ -420,6 +493,8 @@ class NotificationService:
         sanitized_message: str,
         notification_type: str = "ALERT",
         smtp_cfg: Optional[Dict[str, Any]] = None,
+        custom_html: Optional[str] = None,
+        custom_text: Optional[str] = None,
     ) -> Tuple[bool, Optional[str]]:
         cfg = smtp_cfg or {
             "host": settings.SMTP_HOST or "smtp.gmail.com",
@@ -444,14 +519,14 @@ class NotificationService:
             msg["From"] = f"{cfg['from_name']} <{cfg['from_email']}>"
             msg["To"] = to_email
 
-            body_text = (
+            body_text = custom_text if custom_text is not None else (
                 f"BandhSetu Platform Alert ({subject_tag})\n"
                 f"Incident: {title}\n"
                 f"Timestamp (IST): {ist_now}\n"
                 f"Details: {sanitized_message}\n\n"
                 "Open /dev-console -> Alerts & Incidents for full diagnostics and history."
             )
-            body_html = f"""
+            body_html = custom_html if custom_html is not None else f"""
             <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 580px; margin: 0 auto; border: 1px solid #F0E1E1; border-radius: 14px; overflow: hidden; background: #FFFFFF;">
               <div style="background: {banner_color}; color: #FFFFFF; padding: 18px 22px;">
                 <p style="margin: 0; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; opacity: 0.9;">BandhSetu Infrastructure &amp; Operations</p>
@@ -484,6 +559,172 @@ class NotificationService:
             return False, _sanitize_smtp_error(f"{type(exc).__name__}: {str(exc)[:200]}")
 
     @classmethod
+    def build_company_registration_email(
+        cls,
+        *,
+        company_code: str,
+        company_name: str,
+        owner_name: str,
+        owner_email: str,
+        registered_at_ist: str,
+        company_status: str,
+    ) -> Tuple[str, str, str]:
+        """
+        Builds a responsive, maroon-branded HTML email + plaintext fallback + deep link URL
+        for New Company Registration notifications. Never includes manager or artisan PII.
+        """
+        base_url = (settings.FRONTEND_URL or "http://localhost:5173").strip().rstrip("/")
+        review_url = f"{base_url}/dev-console/companies/{company_code}"
+        status_display = "Pending Review" if company_status == "PENDING_REVIEW" else company_status.replace("_", " ").title()
+        badge_label = "PENDING APPROVAL" if company_status == "PENDING_REVIEW" else company_status.replace("_", " ").upper()
+
+        esc_company_name = html.escape(company_name or "")
+        esc_company_code = html.escape(company_code or "")
+        esc_owner_name = html.escape(owner_name or "")
+        esc_owner_email = html.escape(owner_email or "")
+        esc_reg_date = html.escape(registered_at_ist or "")
+        esc_status = html.escape(status_display)
+        esc_badge = html.escape(badge_label)
+        esc_url = html.escape(review_url, quote=True)
+
+        body_text = (
+            "BANDHSETU - PLATFORM NOTIFICATION\n"
+            "New Company Registration\n"
+            "Status: " + badge_label + "\n\n"
+            "Hello Platform Developer,\n\n"
+            "A new company has registered on BandhSetu. Please review the registration details "
+            "and decide whether to approve or reject the application.\n\n"
+            "Company Information:\n"
+            f"- Company Name: {company_name}\n"
+            f"- Company ID: {company_code}\n"
+            f"- Company Owner: {owner_name}\n"
+            f"- Owner Email: {owner_email}\n"
+            f"- Registration Date (IST): {registered_at_ist}\n"
+            f"- Status: {status_display}\n\n"
+            "Required Action:\n"
+            f"Review Company Registration: {review_url}\n"
+            "Sign in to the BandhSetu Developer Console to approve or reject the company.\n\n"
+            "BandhSetu Platform Team · Automated Notification"
+        )
+
+        body_html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>New Company Registration — BandhSetu</title>
+</head>
+<body style="margin:0; padding:0; background-color:#FFF9F6; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; color:#30232A;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#FFF9F6; padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px; width:100%; background-color:#FFFFFF; border:1px solid #F0E1E1; border-radius:16px; overflow:hidden; box-shadow:0 4px 16px rgba(48,35,42,0.06);">
+          <!-- Maroon Header -->
+          <tr>
+            <td style="background-color:#A50D3D; padding:24px 24px 20px; color:#FFFFFF;">
+              <p style="margin:0 0 6px; font-size:11px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; color:#FCE7EE;">
+                BANDHSETU &middot; PLATFORM NOTIFICATION
+              </p>
+              <h1 style="margin:0 0 6px; font-size:22px; line-height:1.25; font-weight:700; color:#FFFFFF;">
+                New Company Registration
+              </h1>
+              <p style="margin:0; font-size:13px; color:#FCE7EE;">
+                A new company is waiting for your review.
+              </p>
+            </td>
+          </tr>
+
+          <!-- Main Body -->
+          <tr>
+            <td style="padding:24px;">
+              <!-- Status Indicator -->
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:18px;">
+                <tr>
+                  <td style="background-color:#FEF3C7; border:1px solid #F59E0B; border-radius:999px; padding:4px 12px; font-size:11px; font-weight:700; letter-spacing:0.6px; color:#92400E;">
+                    {esc_badge}
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin:0 0 12px; font-size:15px; font-weight:700; color:#30232A;">
+                Hello Platform Developer,
+              </p>
+              <p style="margin:0 0 20px; font-size:14px; line-height:1.6; color:#5A4A52;">
+                A new company has registered on BandhSetu. Please review the registration details and decide whether to approve or reject the application.
+              </p>
+
+              <!-- Company Information Card -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#FFF9F6; border:1px solid #F0E1E1; border-radius:12px; margin-bottom:22px;">
+                <tr>
+                  <td colspan="2" style="padding:14px 16px 10px; border-bottom:1px solid #F0E1E1; font-size:13px; font-weight:700; color:#30232A;">
+                    Company Information
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding:10px 16px; font-size:12px; font-weight:600; color:#786773; width:42%; border-bottom:1px solid #F6EBEB;">Company Name</td>
+                  <td style="padding:10px 16px; font-size:13px; font-weight:600; color:#30232A; border-bottom:1px solid #F6EBEB;">{esc_company_name}</td>
+                </tr>
+                <tr>
+                  <td style="padding:10px 16px; font-size:12px; font-weight:600; color:#786773; border-bottom:1px solid #F6EBEB;">Company ID</td>
+                  <td style="padding:10px 16px; font-size:13px; font-weight:700; font-family:monospace; color:#A50D3D; border-bottom:1px solid #F6EBEB;">{esc_company_code}</td>
+                </tr>
+                <tr>
+                  <td style="padding:10px 16px; font-size:12px; font-weight:600; color:#786773; border-bottom:1px solid #F6EBEB;">Company Owner</td>
+                  <td style="padding:10px 16px; font-size:13px; color:#30232A; border-bottom:1px solid #F6EBEB;">{esc_owner_name}</td>
+                </tr>
+                <tr>
+                  <td style="padding:10px 16px; font-size:12px; font-weight:600; color:#786773; border-bottom:1px solid #F6EBEB;">Owner Email</td>
+                  <td style="padding:10px 16px; font-size:13px; color:#30232A; border-bottom:1px solid #F6EBEB; word-break:break-word;">{esc_owner_email}</td>
+                </tr>
+                <tr>
+                  <td style="padding:10px 16px; font-size:12px; font-weight:600; color:#786773; border-bottom:1px solid #F6EBEB;">Registration Date</td>
+                  <td style="padding:10px 16px; font-size:13px; color:#30232A; border-bottom:1px solid #F6EBEB;">{esc_reg_date}</td>
+                </tr>
+                <tr>
+                  <td style="padding:10px 16px; font-size:12px; font-weight:600; color:#786773;">Status</td>
+                  <td style="padding:10px 16px; font-size:13px; font-weight:700; color:#92400E;">{esc_status}</td>
+                </tr>
+              </table>
+
+              <!-- Required Action CTA -->
+              <p style="margin:0 0 6px; font-size:14px; font-weight:700; color:#30232A;">
+                Required Action
+              </p>
+              <p style="margin:0 0 16px; font-size:13px; color:#5A4A52;">
+                Review the company registration in the BandhSetu Developer Console.
+              </p>
+
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:12px;">
+                <tr>
+                  <td align="center" style="border-radius:10px; background-color:#A50D3D;">
+                    <a href="{esc_url}" target="_blank" rel="noopener noreferrer" style="display:block; padding:13px 20px; font-size:14px; font-weight:700; color:#FFFFFF; text-decoration:none; border-radius:10px;">
+                      Review Company Registration &rarr;
+                    </a>
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin:0; text-align:center; font-size:12px; color:#786773;">
+                This link opens the Developer Console. Sign in to approve or reject the company.
+              </p>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="padding:16px 24px; background-color:#FFF9F6; border-top:1px solid #F0E1E1; font-size:12px; color:#786773;">
+              BandhSetu Platform Team &middot; Automated Notification
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>"""
+        return body_html, body_text, review_url
+
+    @classmethod
     def notify_company_registration(
         cls,
         *,
@@ -496,10 +737,18 @@ class NotificationService:
         company_status: str,
     ) -> None:
         """
-        Notify Platform Owner(s) asynchronously when a new company registers.
+        Notify Platform Developers (and optionally Platform Owner) asynchronously when a new company registers.
         Subject: [BandhSetu] New Company Registration – {Company Name}
         Never blocks or fails company registration if SMTP fails.
         """
+        custom_html, custom_text, _review_url = cls.build_company_registration_email(
+            company_code=company_code,
+            company_name=company_name,
+            owner_name=owner_name,
+            owner_email=owner_email,
+            registered_at_ist=registered_at_ist,
+            company_status=company_status,
+        )
         message = (
             f"Company Name: {company_name} | "
             f"Company ID: {company_code} (#{company_id}) | "
@@ -513,6 +762,8 @@ class NotificationService:
             severity="COMPANY_REG",
             title=company_name,
             sanitized_message=message,
+            custom_html=custom_html,
+            custom_text=custom_text,
         )
 
     @classmethod

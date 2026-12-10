@@ -614,6 +614,77 @@ def get_companies_metadata(
     ]
 
 
+def _serialize_company_directory_entries(
+    db: Session,
+    companies: list[Company],
+    is_owner: bool,
+) -> list[dict]:
+    """Serialize non-operational company metadata with strict role-based isolation."""
+    comp_ids = [c.id for c in companies]
+    user_stats = {}
+    manager_counts = {}
+    artisan_counts = {}
+    if comp_ids:
+        rows = (
+            db.query(User.business_id, func.count(User.id), func.max(User.last_login_at))
+            .filter(User.business_id.in_(comp_ids))
+            .group_by(User.business_id)
+            .all()
+        )
+        for bid, cnt, last_act in rows:
+            user_stats[bid] = (int(cnt), last_act)
+
+        mgr_rows = (
+            db.query(User.business_id, func.count(User.id))
+            .filter(User.business_id.in_(comp_ids), User.role == "manager")
+            .group_by(User.business_id)
+            .all()
+        )
+        for bid, cnt in mgr_rows:
+            manager_counts[bid] = int(cnt)
+
+        art_rows = (
+            db.query(Worker.business_id, func.count(Worker.id))
+            .filter(Worker.business_id.in_(comp_ids))
+            .group_by(Worker.business_id)
+            .all()
+        )
+        for bid, cnt in art_rows:
+            artisan_counts[bid] = int(cnt)
+
+    owners_map = {}
+    if is_owner and companies:
+        owner_ids = [c.owner_admin_id for c in companies if c.owner_admin_id]
+        if owner_ids:
+            for u in db.query(User).filter(User.id.in_(owner_ids)).all():
+                owners_map[u.id] = u
+
+    items_out = []
+    for c in companies:
+        entry = {
+            "id": c.id,
+            "code": c.code,
+            "name": c.name,
+            "status": c.status,
+            "manager_count": manager_counts.get(c.id, 0),
+            "artisan_count": artisan_counts.get(c.id, 0),
+            "registered_users": user_stats.get(c.id, (0, None))[0],
+            "suspension_reason": c.suspension_reason,
+            "rejection_reason": c.rejection_reason,
+            "reviewed_at": c.reviewed_at,
+            "created_at": c.created_at,
+        }
+        # Only PLATFORM_OWNER receives owner contact metadata; Developers never see personal details
+        if is_owner:
+            entry["city"] = c.city
+            entry["state"] = c.state
+            entry["owner_name"] = owners_map[c.owner_admin_id].full_name if c.owner_admin_id in owners_map else None
+            entry["owner_email"] = owners_map[c.owner_admin_id].email if c.owner_admin_id in owners_map else c.email
+            entry["last_activity_at"] = user_stats.get(c.id, (0, None))[1]
+        items_out.append(entry)
+    return items_out
+
+
 @router.get("/companies/directory", summary="Paginated & Searchable Company Directory (companies:metadata)")
 def get_company_directory(
     search: Optional[str] = None,
@@ -659,73 +730,30 @@ def get_company_directory(
     q = q.order_by(Company.id.desc())
 
     pg = paginate_query(q, page=page, page_size=page_size, max_page_size=100)
-    comp_ids = [c.id for c in pg["items"]]
     is_owner = _plat_user.role == PLATFORM_OWNER_ROLE
-
-    user_stats = {}
-    manager_counts = {}
-    artisan_counts = {}
-    if comp_ids:
-        rows = (
-            db.query(User.business_id, func.count(User.id), func.max(User.last_login_at))
-            .filter(User.business_id.in_(comp_ids))
-            .group_by(User.business_id)
-            .all()
-        )
-        for bid, cnt, last_act in rows:
-            user_stats[bid] = (int(cnt), last_act)
-
-        mgr_rows = (
-            db.query(User.business_id, func.count(User.id))
-            .filter(User.business_id.in_(comp_ids), User.role == "manager")
-            .group_by(User.business_id)
-            .all()
-        )
-        for bid, cnt in mgr_rows:
-            manager_counts[bid] = int(cnt)
-
-        art_rows = (
-            db.query(Worker.business_id, func.count(Worker.id))
-            .filter(Worker.business_id.in_(comp_ids))
-            .group_by(Worker.business_id)
-            .all()
-        )
-        for bid, cnt in art_rows:
-            artisan_counts[bid] = int(cnt)
-
-    owners_map = {}
-    if is_owner:
-        owner_ids = [c.owner_admin_id for c in pg["items"] if c.owner_admin_id]
-        if owner_ids:
-            for u in db.query(User).filter(User.id.in_(owner_ids)).all():
-                owners_map[u.id] = u
-
-    items_out = []
-    for c in pg["items"]:
-        entry = {
-            "id": c.id,
-            "code": c.code,
-            "name": c.name,
-            "status": c.status,
-            "manager_count": manager_counts.get(c.id, 0),
-            "artisan_count": artisan_counts.get(c.id, 0),
-            "registered_users": user_stats.get(c.id, (0, None))[0],
-            "suspension_reason": c.suspension_reason,
-            "rejection_reason": c.rejection_reason,
-            "reviewed_at": c.reviewed_at,
-            "created_at": c.created_at,
-        }
-        # Only PLATFORM_OWNER receives owner contact metadata; Developers never see personal details
-        if is_owner:
-            entry["city"] = c.city
-            entry["state"] = c.state
-            entry["owner_name"] = owners_map[c.owner_admin_id].full_name if c.owner_admin_id in owners_map else None
-            entry["owner_email"] = owners_map[c.owner_admin_id].email if c.owner_admin_id in owners_map else c.email
-            entry["last_activity_at"] = user_stats.get(c.id, (0, None))[1]
-        items_out.append(entry)
-
-    pg["items"] = items_out
+    pg["items"] = _serialize_company_directory_entries(db, pg["items"], is_owner=is_owner)
     return pg
+
+
+@router.get("/companies/by-code/{company_code}", summary="Single Company Registration Review Metadata (companies:metadata)")
+def get_company_by_code(
+    company_code: str,
+    _plat_user: PlatformUser = Depends(require_platform_permission("companies:metadata")),
+    db: Session = Depends(get_db),
+):
+    """Fetch permitted registration review metadata for a single company by its code (e.g., COMP-0001)."""
+    clean_code = (company_code or "").strip().upper()
+    if not clean_code or len(clean_code) > 64:
+        raise HTTPException(status_code=400, detail="Invalid company code.")
+    company = (
+        db.query(Company)
+        .filter(func.upper(Company.code) == clean_code, Company.is_deleted == False)
+        .first()
+    )
+    if not company:
+        raise HTTPException(status_code=404, detail="Company not found.")
+    is_owner = _plat_user.role == PLATFORM_OWNER_ROLE
+    return _serialize_company_directory_entries(db, [company], is_owner=is_owner)[0]
 
 
 def _revoke_company_sessions(db: Session, company_id: int, now_utc: datetime, reason_code: str) -> None:
