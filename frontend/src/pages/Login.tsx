@@ -38,7 +38,7 @@ export const Login: React.FC = () => {
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'forgot_password' | 'create_company'>('login');
 
   // Login Form State
-  const [loginCompanyName, setLoginCompanyName] = useState('Vinchhi Bandhej');
+  const [loginCompanyName, setLoginCompanyName] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -103,8 +103,8 @@ export const Login: React.FC = () => {
     if (!loginCompanyName.trim()) {
       setErrorMessage(
         language === 'gu'
-          ? 'કૃપા કરીને તમારી કંપનીનું નામ દાખલ કરો.'
-          : 'Please enter your registered Company Name.'
+          ? 'કૃપા કરીને તમારો 10-અંકનો કંપની ID દાખલ કરો.'
+          : 'Please enter your 10-digit Company ID.'
       );
       return;
     }
@@ -576,14 +576,14 @@ export const Login: React.FC = () => {
             /* VIEW 1: SIGN IN FORM (Company, User, Password)        */
             /* ==================================================== */
             <form className="space-y-4" onSubmit={handleLoginSubmit}>
-              {/* Company Name / Unique 10-Digit Company ID */}
+              {/* Unique 10-Digit Company ID */}
               <Input
-                label={language === 'gu' ? 'કંપનીનું નામ / 10-અંકનો કંપની ID' : 'Company Name (Admin) or 10-Digit Company ID (Manager)'}
+                label={language === 'gu' ? '10-અંકનો કંપની ID' : '10-Digit Company ID'}
                 type="text"
                 required
                 value={loginCompanyName}
                 onChange={(e) => setLoginCompanyName(e.target.value)}
-                placeholder="e.g. Siyarang Bandhej or 4829103745"
+                placeholder="e.g. 2219777280"
                 leftIcon={<Building2 className="w-4 h-4" />}
               />
 

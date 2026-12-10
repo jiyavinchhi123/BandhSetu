@@ -146,7 +146,7 @@ def test_new_company_registration_notification_approval_and_smtp_failure_safety(
         # 2. Company login blocked while PENDING_REVIEW
         login_pending = client.post(
             "/api/v1/auth/login",
-            json={"company_name": comp_name, "identifier": owner_email, "password": "StrongPass@123"},
+            json={"company_name": comp_code, "identifier": owner_email, "password": "StrongPass@123"},
         )
         assert login_pending.status_code == 403
         assert "pending" in login_pending.json()["detail"].lower()
@@ -201,7 +201,7 @@ def test_new_company_registration_notification_approval_and_smtp_failure_safety(
 
         login_ok = client.post(
             "/api/v1/auth/login",
-            json={"company_name": comp_name, "identifier": owner_email, "password": "StrongPass@123"},
+            json={"company_name": comp_code, "identifier": owner_email, "password": "StrongPass@123"},
         )
         assert login_ok.status_code == 200
         tenant_tok = login_ok.json()["access_token"]
@@ -238,7 +238,7 @@ def test_new_company_registration_notification_approval_and_smtp_failure_safety(
         assert (
             client.post(
                 "/api/v1/auth/login",
-                json={"company_name": f"Reject Co {ts}", "identifier": f"rej_{ts}@example.com", "password": "StrongPass@123"},
+                json={"company_name": reg2["company_code"], "identifier": f"rej_{ts}@example.com", "password": "StrongPass@123"},
             ).status_code
             == 403
         )
@@ -320,7 +320,7 @@ def test_developer_onboarding_approval_and_strict_tenant_isolation(db_session, m
         db_session.commit()
         t_login = client.post(
             "/api/v1/auth/login",
-            json={"company_name": f"DevOnboard {ts}", "identifier": f"secret_owner_{ts}@onboard.com", "password": "StrongPass@123"},
+            json={"company_name": reg["company_code"], "identifier": f"secret_owner_{ts}@onboard.com", "password": "StrongPass@123"},
         ).json()
         tenant_tok = t_login["access_token"]
         assert client.get("/api/v1/managers/", headers={"Authorization": f"Bearer {tenant_tok}"}).status_code == 200

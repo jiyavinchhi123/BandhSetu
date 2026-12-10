@@ -95,8 +95,9 @@ def test_company_registration_verification_login_and_approval_independence(db_se
         )
         assert reg.status_code == 201
         assert reg.json()["access_token"] == ""
-        assert len(reg.json()["company_code"]) == 10
-        assert reg.json()["company_code"].isdigit()
+        comp_code = reg.json()["company_code"]
+        assert len(comp_code) == 10
+        assert comp_code.isdigit()
 
         owner_user = db_session.query(User).filter(User.email == owner_email).first()
         assert owner_user is not None
@@ -116,10 +117,10 @@ def test_company_registration_verification_login_and_approval_independence(db_se
         assert token_row.token_hash != raw_token
         assert token_row.token_hash == EmailVerificationToken.hash_token(raw_token)
 
-        # 2. Unverified login blocked with exact message
+        # 2. Unverified login blocked with exact message (using 10-digit Company ID)
         login_unverified = client.post(
             "/api/v1/auth/login",
-            json={"identifier": owner_email, "password": "StrongPass@123", "company_name": comp_name},
+            json={"identifier": owner_email, "password": "StrongPass@123", "company_name": comp_code},
         )
         assert login_unverified.status_code == 403
         assert login_unverified.json()["detail"]["message"] == "Please verify your email address before accessing BandhSetu."
@@ -150,17 +151,24 @@ def test_company_registration_verification_login_and_approval_independence(db_se
         # 7. Still blocked from login by company approval (not email verification)
         login_pending_comp = client.post(
             "/api/v1/auth/login",
-            json={"identifier": owner_email, "password": "StrongPass@123", "company_name": comp_name},
+            json={"identifier": owner_email, "password": "StrongPass@123", "company_name": comp_code},
         )
         assert login_pending_comp.status_code == 403
         assert "pending" in str(login_pending_comp.json()["detail"]).lower()
 
-        # Approve company -> login succeeds
+        # Approve company -> Admin login with company name only fails (401), login with 10-digit Company ID succeeds
         comp.status = "ACTIVE"
         db_session.commit()
+        assert (
+            client.post(
+                "/api/v1/auth/login",
+                json={"identifier": owner_email, "password": "StrongPass@123", "company_name": comp_name},
+            ).status_code
+            == 401
+        )
         login_ok = client.post(
             "/api/v1/auth/login",
-            json={"identifier": owner_email, "password": "StrongPass@123", "company_name": comp_name},
+            json={"identifier": owner_email, "password": "StrongPass@123", "company_name": comp_code},
         )
         assert login_ok.status_code == 200
         assert login_ok.json()["access_token"]

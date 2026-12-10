@@ -13,10 +13,16 @@
 
 ## Key Highlights
 
+- **Multi-Tenant Security & 10-Digit Company ID**:
+  - Every newly registered company receives a cryptographically random, unique **10-digit Company ID**.
+  - Both **Company Owners/Admins** and **Workshop Managers** must sign in using their exact 10-digit Company ID, enforcing strict tenant isolation.
+- **Email Verification System**:
+  - All accounts (Company Owners, Workshop Managers, Platform Owners, and Platform Developers) default to `is_email_verified = false` and must verify email ownership via a single-use, 24-hour SHA-256 hashed link (`/verify-email`) before signing in.
+  - Changing an account email invalidates active sessions and requires re-verification.
 - **Role-Based Access Control (RBAC)**:
-  - **Owner / Administrator**: 24/7 unrestricted access, catalogue pricing, manager approval/lock controls, audit trails, and financial reporting.
-  - **Workshop Manager**: Strictly permitted between **09:00 AM – 08:00 PM IST**. Automatic session revocation outside permitted hours.
-  - **Manager Registration & Approval Gate**: Managers can self-register via the login screen and are placed in pending approval status until verified and activated by an administrator.
+  - **Company Owner / Administrator**: 24/7 unrestricted access, catalogue pricing, manager approval/lock controls, company operating rules, audit trails, and financial reporting.
+  - **Workshop Manager**: Requires the Company Owner's 10-digit Company ID to register and sign in; permitted between configurable workshop operating hours (default **09:00 AM – 08:00 PM IST**) with automatic session revocation outside permitted hours.
+  - **Platform Owner & Platform Developer (`/dev-console`)**: Isolated internal platform administration with mandatory email MFA, persistent telemetry, Alerts & Incidents, Company Directory onboarding approval/rejection, Gmail SMTP notifications with deep links (`/dev-console/companies/:code`, `/dev-console/incidents/:id`), and strict isolation from company operational/manager PII.
   - **Zero Login for Artisans**: Women artisans do not have logins; their accounts are tracked through double-entry ledgers.
 - **Bilingual English & Gujarati Localization**:
   - Full native Gujarati (ગુજરાતી) support across the entire interface (Khata, work distributions, payments, artisan directory, and settings).
@@ -33,8 +39,8 @@
 - **10 Real-Time Dashboard KPI Cards & 10 Specialized Reports**:
   - Instant aggregation of registered artisans, pieces in custody, wages earned, advances, payouts, and net outstanding balances.
   - Multi-format export: Native Excel/CSV and print-optimized PDF view.
-- **Mobile-First Design**:
-  - Ergonomically tuned for one-handed operation on 360px and 390px mobile screens, tablets, and desktops.
+- **Mobile-First & Responsive Design**:
+  - Mobile navigation drawer with accessible hamburger menu, bottom tab bar, scrollable Khata tables, keyboard-safe modals, and clickable `tel:` / `mailto:` contact links across 360px+ mobile screens, tablets, and desktops.
   - Touch targets $\ge 44\text{px}$ with `touch-manipulation`.
 
 ---
@@ -100,45 +106,40 @@ npm run dev
 
 ---
 
-## Workshop Credentials & Access Parameters
+## Environment Variables (`backend/.env`)
 
-| Role | Name | Email | Mobile Number | Password | Operating Window |
-|---|---|---|---|---|---|
-| **Primary Admin / Owner** | Pragnesh Vinchhi | `dev.vinchhi@gmail.com` | `+919426927175` | `admin@123` | **24/7 Unrestricted** |
-| **Executive Admin** | Hetal Vinchhi | `hetal@bandhej.com` | `+919537335737` | `admin@123` | **24/7 Unrestricted** |
-| **Workshop Manager** | Jiya Vinchhi | `jiya.vinchhi2412@gmail.com` | `+919426927907` | `admin@123` | **09:00 AM – 08:00 PM IST** |
+Configure these key environment variables for local or production deployment (never commit `.env` files):
 
-> **Note on Manager Registration**: Additional managers can register directly via the "Create Account / Register" option on the login screen. Newly registered managers remain in **Pending Approval** status until verified and approved by an administrator in the **Manager Access** panel.
+- `DATABASE_URL` — SQLite for local tests or Supabase PostgreSQL pooler URI in production
+- `FRONTEND_URL` — Public frontend base URL (used in verification, company review, and incident alert email links)
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_TLS` — Google Gmail SMTP (`smtp.gmail.com:587` STARTTLS) for email verification, MFA, OTPs, and incident alerts
+- `REQUIRE_COMPANY_APPROVAL` — `True`/`False` toggle for manual `PENDING_REVIEW` company onboarding
 
----
+### Platform Owner Bootstrap & Migration CLI
+```powershell
+# Bootstrap initial PLATFORM_OWNER
+python -m app.cli.bootstrap_platform_owner
 
-## Documentation Suite
-
-Detailed documentation is available in the repository:
-
-- 📖 **[Local Setup Guide](LOCAL_SETUP.md)**: Detailed local environment setup, virtual environment, migrations, and test running.
-- 🚀 **[Cloud Deployment Guide](DEPLOYMENT.md)**: Production deployment to Supabase (PostgreSQL), Render (FastAPI), and Vercel (React).
-- 🗄️ **[Database Schema Documentation](DATABASE_SCHEMA.md)**: Complete 10-table data dictionary, foreign keys, constraints, and historical snapshot rules.
-- 🔌 **[REST API Documentation](API_DOCUMENTATION.md)**: Endpoints, request/response formats, error codes, and curl examples.
-- 📘 **[Business Operations User Guide](USER_GUIDE.md)**: Workflow walkthrough for Owner and Manager from worker registration to payments.
-- 🛡️ **[System Architecture & Security Reference](bandhsetu_system_architecture_and_security.md)**: Complete technical specification of backend services, database schema, and security layers.
+# Verify an existing bootstrapped PLATFORM_OWNER account email
+python -m app.cli.bootstrap_platform_owner --verify-owner
+```
 
 ---
 
 ## Verification & Test Suites
 
-```bash
-# Run Master E2E & Security Test Suite (14 scenarios)
+```powershell
+# Run Email Verification, 10-Digit Company ID & Manager Isolation Tests
+$env:PYTHONPATH="backend"; $env:DATABASE_URL="sqlite:///./backend/bandhej_dev.db"; .\backend\venv\Scripts\python.exe -m pytest backend\tests\test_email_verification.py backend\tests\test_company_approval.py backend\tests\test_forgot_password_otp.py -v
+
+# Run Infrastructure Alert Email & Dev Console Deep-Link Tests
+$env:PYTHONPATH="backend"; $env:DATABASE_URL="sqlite:///./backend/bandhej_dev.db"; .\backend\venv\Scripts\python.exe -m pytest backend\tests\test_alert_email_templates.py backend\tests\test_smtp_notifications.py backend\tests\test_company_registration_email_and_deeplink.py -v
+
+# Run Master E2E & Security Test Suite
 $env:PYTHONPATH="backend"; .\backend\venv\Scripts\python.exe -u backend\tests\test_master_e2e_verification.py
 
-# Run Analytics & Reporting Tests (10 KPI cards + 10 reports)
-$env:PYTHONPATH="backend"; .\backend\venv\Scripts\python.exe -u backend\tests\test_analytics_and_reports.py
-
-# Run Authentication & Manager Window Tests (10 tests)
-$env:PYTHONPATH="backend"; .\backend\venv\Scripts\python.exe -u backend\tests\run_security_tests.py
-
 # Run Frontend Production Build & TypeScript Typecheck
-cd frontend && npm run build
+npm --prefix frontend run build
 ```
 
 ---

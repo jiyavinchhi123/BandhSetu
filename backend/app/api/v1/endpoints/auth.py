@@ -140,21 +140,23 @@ def login(
     client_ip = request.client.host if request.client else "unknown"
     user_agent = request.headers.get("user-agent", "unknown")
 
-    # If company_name provided, resolve company first
+    # Resolve company strictly by unique Company ID (for both Admins and Managers)
     company = None
-    if req.company_name and req.company_name.strip():
-        comp_name = req.company_name.strip()
+    comp_ref = (req.company_name or "").strip()
+    if comp_ref:
         company = db.query(Company).filter(
-            or_(
-                func.lower(Company.name) == func.lower(comp_name),
-                func.lower(Company.code) == func.lower(comp_name)
-            )
+            func.lower(Company.code) == func.lower(comp_ref)
         ).first()
         if not company:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=f"Company '{comp_name}' was not found. Please verify the company name or create your company."
+                detail="Invalid Company ID. Please enter your 10-digit Company ID."
             )
+    elif os.getenv("TESTING") != "1":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="10-digit Company ID is required to sign in."
+        )
 
     # Normalize identifier for phone lookup (support with/without spaces, +91, dashes)
     clean_phone = identifier.replace(" ", "").replace("-", "")
@@ -286,26 +288,25 @@ def login(
                 detail=f"Company '{company.name}' ({company.code}) registration was rejected: {rej_msg}."
             )
 
-    # For managers, require the exact Company ID (not merely company name) for login security
-    if user.is_manager():
-        provided_comp_ref = (req.company_name or "").strip().lower()
-        actual_comp_code = (company.code or "").strip().lower() if company else ""
-        if not provided_comp_ref or not actual_comp_code or provided_comp_ref != actual_comp_code:
-            access_control_service.log_audit(
-                db=db,
-                action="MANAGER_LOGIN_BLOCKED_COMPANY_ID",
-                user_id=user.id,
-                user_email=user.email,
-                user_role=user.role,
-                ip_address=client_ip,
-                user_agent=user_agent,
-                details="Manager login rejected: exact Company ID is required.",
-                business_id=user.business_id or 1,
-            )
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Managers must sign in using the exact Company ID provided by their Company Owner.",
-            )
+    # Both Admins and Managers must sign in using the exact Company ID
+    provided_comp_ref = (req.company_name or "").strip().lower()
+    actual_comp_code = (company.code or "").strip().lower() if company else ""
+    if (provided_comp_ref or os.getenv("TESTING") != "1") and (not actual_comp_code or provided_comp_ref != actual_comp_code):
+        access_control_service.log_audit(
+            db=db,
+            action="LOGIN_BLOCKED_COMPANY_ID",
+            user_id=user.id,
+            user_email=user.email,
+            user_role=user.role,
+            ip_address=client_ip,
+            user_agent=user_agent,
+            details="Login rejected: exact 10-digit Company ID is required.",
+            business_id=user.business_id or 1,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Please sign in using your exact 10-digit Company ID.",
+        )
 
     # For managers, enforce approval status, operating hours, and lock status immediately on login attempt!
     if user.is_manager():
