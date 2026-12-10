@@ -18,6 +18,7 @@ from app.models.audit_log import AuditLog
 from app.models.company import Company
 from app.models.platform_user import PLATFORM_DEVELOPER_ROLE, PLATFORM_OWNER_ROLE, PlatformUser
 from app.models.telemetry import PlatformNotification
+from app.models.user import User
 from app.services.notification_service import NotificationService
 
 ensure_multi_tenant_schema(engine)
@@ -44,6 +45,7 @@ def _login_platform(client: TestClient, db_session, email: str, role: str, perms
             permissions_json=json.dumps(perms),
             is_active=True,
             is_locked=False,
+            is_email_verified=True,
             token_version=1,
         )
         db_session.add(user)
@@ -53,6 +55,7 @@ def _login_platform(client: TestClient, db_session, email: str, role: str, perms
         user.hashed_password = hash_password("StrongPlat@123")
         user.is_active = True
         user.is_locked = False
+        user.is_email_verified = True
         user.failed_login_attempts = 0
         user.login_locked_until = None
     db_session.commit()
@@ -134,6 +137,11 @@ def test_new_company_registration_notification_approval_and_smtp_failure_safety(
             company_status="PENDING_REVIEW",
         )
         assert len(sent_emails) == 1
+
+        # Verify owner email so company approval tests isolate approval workflow cleanly
+        owner_u = db_session.query(User).filter(User.email == owner_email).first()
+        owner_u.is_email_verified = True
+        db_session.commit()
 
         # 2. Company login blocked while PENDING_REVIEW
         login_pending = client.post(
@@ -307,6 +315,9 @@ def test_developer_onboarding_approval_and_strict_tenant_isolation(db_session, m
         )
 
         # 3. Company Owner can view their own managers, but cannot touch another company's managers
+        t_owner = db_session.query(User).filter(User.email == f"secret_owner_{ts}@onboard.com").first()
+        t_owner.is_email_verified = True
+        db_session.commit()
         t_login = client.post(
             "/api/v1/auth/login",
             json={"company_name": f"DevOnboard {ts}", "identifier": f"secret_owner_{ts}@onboard.com", "password": "StrongPass@123"},

@@ -478,6 +478,32 @@ export class ApiClient {
     return data as LoginResponse;
   }
 
+  async verifyEmail(token: string): Promise<{ verified: boolean; message: string; user_type: string }> {
+    const response = await fetch(`${this.baseUrl}/auth/verify-email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.detail?.message || data.detail || 'Email verification failed');
+    }
+    return data;
+  }
+
+  async resendVerificationEmail(email: string): Promise<{ message: string }> {
+    const response = await fetch(`${this.baseUrl}/auth/resend-verification`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.detail?.message || data.detail || 'Failed to resend verification email');
+    }
+    return data;
+  }
+
   async getMyCompany(): Promise<CompanyResponse> {
     const response = await fetch(`${this.baseUrl}/company/my-company`, {
       headers: this.getAuthHeaders(),
@@ -755,6 +781,7 @@ export class ApiClient {
   }
 
   async registerManager(data: {
+    company_name: string;
     full_name: string;
     phone: string;
     email: string;

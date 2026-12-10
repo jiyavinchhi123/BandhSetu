@@ -24,6 +24,7 @@ import {
   RefreshCw,
   Monitor,
   Bell,
+  Copy,
 } from 'lucide-react';
 import { Card, Button, Input } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
@@ -478,6 +479,43 @@ export const Settings: React.FC = () => {
                   <span>Active & Verified</span>
                 </span>
               )}
+            </div>
+          </div>
+
+          {/* Unique Company ID (For Managers) */}
+          <div className="p-4 rounded-2xl bg-[#FFF9F6] border border-[#F0E1E1] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold text-[#30232A]">
+                {language === 'gu'
+                  ? 'અનન્ય કંપની ID (મેનેજર લૉગિન માટે જરૂરી)'
+                  : 'Unique Company ID (Required for Manager Sign-Up & Sign-In)'}
+              </p>
+              <p className="text-[11px] text-[#786773] mt-0.5">
+                {language === 'gu'
+                  ? 'ફક્ત તમારા અધિકૃત મેનેજરોને જ આ ID આપો.'
+                  : 'Share this ID only with your authorized workshop managers.'}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="font-mono text-sm sm:text-base font-bold tracking-wider bg-white text-[#A20D38] px-3.5 py-1.5 rounded-xl border border-[#F0E1E1]">
+                {company.code}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                icon={<Copy className="w-3.5 h-3.5" />}
+                onClick={() => {
+                  navigator.clipboard?.writeText(company.code);
+                  showToast({
+                    type: 'success',
+                    title: 'Company ID Copied',
+                    message: `Copied ${company.code} to clipboard.`,
+                  });
+                }}
+              >
+                Copy
+              </Button>
             </div>
           </div>
 

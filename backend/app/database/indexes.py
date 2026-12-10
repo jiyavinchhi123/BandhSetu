@@ -111,6 +111,7 @@ def ensure_multi_tenant_schema(engine: Engine) -> int:
     from app.models.platform_session import PlatformSession
     from app.models.platform_mfa_challenge import PlatformMfaChallenge
     from app.models.platform_invitation import PlatformInvitation
+    from app.models.email_verification import EmailVerificationToken
     from app.models.telemetry import (
         TelemetryMetricBucket,
         TelemetryErrorEvent,
@@ -328,6 +329,13 @@ def ensure_multi_tenant_schema(engine: Engine) -> int:
             conn.commit()
         except Exception as we:
             logger.debug(f"Worker serial number migration notice: {we}")
+
+        # Email verification column on platform_users (unverified existing accounts must verify)
+        try:
+            conn.execute(text("ALTER TABLE platform_users ADD COLUMN is_email_verified BOOLEAN NOT NULL DEFAULT FALSE;"))
+            conn.commit()
+        except Exception:
+            pass
 
     return applied
 

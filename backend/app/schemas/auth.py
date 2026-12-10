@@ -134,6 +134,7 @@ class ManagerCreateRequest(BaseModel):
 
 
 class ManagerRegisterRequest(BaseModel):
+    company_name: str = Field(..., min_length=2, description="Registered company name or code")
     full_name: str = Field(..., min_length=2, description="Manager full name")
     phone: str = Field(..., min_length=10, description="Mobile number")
     email: str = Field(..., min_length=5, description="Email address")

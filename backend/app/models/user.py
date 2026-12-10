@@ -25,8 +25,8 @@ class User(Base):
     lock_reason = Column(String(255), nullable=True)
     locked_at = Column(DateTime, nullable=True)
 
-    # Contact verification (email or mobile must be verified before activation)
-    is_email_verified = Column(Boolean, default=True, nullable=False)
+    # Contact verification (email must be verified before accessing BandhSetu)
+    is_email_verified = Column(Boolean, default=False, nullable=False)
     is_phone_verified = Column(Boolean, default=True, nullable=False)
     mfa_enabled = Column(Boolean, default=False, nullable=False)
 

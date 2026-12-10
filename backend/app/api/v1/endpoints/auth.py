@@ -6,6 +6,7 @@ import smtplib
 from datetime import datetime, timedelta
 from typing import List, Union
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, func
 from app.database.session import get_db
@@ -246,16 +247,14 @@ def login(
             detail="Invalid credentials. Please verify your company name, email/phone, and password."
         )
 
-    # Require verified email or mobile before activating/logging into an account
-    if not user.is_email_verified and not user.is_phone_verified:
+    # Require verified email before granting access to BandhSetu
+    if not user.is_email_verified:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={
-                "code": "VERIFICATION_REQUIRED",
-                "message": "Please verify your mobile number or email address via OTP before activating your account.",
-                "email": user.email,
-                "phone": user.phone,
-            }
+                "code": "EMAIL_VERIFICATION_REQUIRED",
+                "message": "Please verify your email address before accessing BandhSetu.",
+            },
         )
 
     # If company wasn't resolved by input, resolve user's assigned company
@@ -285,6 +284,27 @@ def login(
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Company '{company.name}' ({company.code}) registration was rejected: {rej_msg}."
+            )
+
+    # For managers, require the exact Company ID (not merely company name) for login security
+    if user.is_manager():
+        provided_comp_ref = (req.company_name or "").strip().lower()
+        actual_comp_code = (company.code or "").strip().lower() if company else ""
+        if not provided_comp_ref or not actual_comp_code or provided_comp_ref != actual_comp_code:
+            access_control_service.log_audit(
+                db=db,
+                action="MANAGER_LOGIN_BLOCKED_COMPANY_ID",
+                user_id=user.id,
+                user_email=user.email,
+                user_role=user.role,
+                ip_address=client_ip,
+                user_agent=user_agent,
+                details="Manager login rejected: exact Company ID is required.",
+                business_id=user.business_id or 1,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Managers must sign in using the exact Company ID provided by their Company Owner.",
             )
 
     # For managers, enforce approval status, operating hours, and lock status immediately on login attempt!
@@ -598,10 +618,18 @@ def register_company(
             detail=f"An account with mobile number '{clean_phone}' is already registered. Please log in or use a different phone number."
         )
 
-    # 3. Generate unique Company Code: COMP-XXXX
-    last_comp = db.query(Company).order_by(Company.id.desc()).first()
-    next_id = (last_comp.id + 1) if last_comp else 1
-    company_code = f"COMP-{next_id:04d}"
+    # 3. Generate unique 10-digit numeric Company ID
+    company_code = ""
+    for _ in range(25):
+        candidate = str(secrets.randbelow(9_000_000_000) + 1_000_000_000)
+        if not db.query(Company.id).filter(Company.code == candidate).first():
+            company_code = candidate
+            break
+    if not company_code:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not generate a unique Company ID. Please try again.",
+        )
 
     # 4. Create Company record
     initial_status = "PENDING_REVIEW" if settings.REQUIRE_COMPANY_APPROVAL else "Active"
@@ -630,7 +658,7 @@ def register_company(
         hashed_password=hash_password(req.password.strip()),
         is_active=True,
         is_locked=False,
-        is_email_verified=True,
+        is_email_verified=False,
         is_phone_verified=True,
         access_start_time="00:00",
         access_end_time="23:59",
@@ -669,43 +697,21 @@ def register_company(
     except Exception:
         pass
 
-    # 7. If manual approval is enabled, do not issue an active business session until approved
-    if initial_status == "PENDING_REVIEW":
-        return TokenResponse(
-            access_token="",
-            token_type="bearer",
-            role=primary_admin.role,
+    # 7. Send mandatory email verification link & never issue an active session until verified
+    try:
+        from app.services.email_verification_service import EmailVerificationService
+        EmailVerificationService.issue_and_send_verification(
+            db,
+            user_type="company",
             user_id=primary_admin.id,
-            full_name=primary_admin.full_name,
             email=primary_admin.email,
-            phone=primary_admin.phone,
-            business_id=new_company.id,
-            company_name=new_company.name,
-            company_code=new_company.code,
-            is_primary_admin=True,
-            access_start_time=primary_admin.access_start_time,
-            access_end_time=primary_admin.access_end_time,
-            is_extended=False,
-            server_time_ist=format_ist_datetime(),
+            full_name=primary_admin.full_name,
         )
-
-    # 8. Create tracked session & JWT access token
-    session_id = _create_user_session(db, primary_admin, request)
-    token_payload = {
-        "sub": str(primary_admin.id),
-        "jti": session_id,
-        "email": primary_admin.email,
-        "role": primary_admin.role,
-        "business_id": new_company.id,
-        "company_name": new_company.name,
-        "company_code": new_company.code,
-        "is_primary_admin": True,
-        "token_version": primary_admin.token_version,
-    }
-    token = create_access_token(token_payload)
+    except Exception:
+        pass
 
     return TokenResponse(
-        access_token=token,
+        access_token="",
         token_type="bearer",
         role=primary_admin.role,
         user_id=primary_admin.id,
@@ -720,7 +726,7 @@ def register_company(
         access_end_time=primary_admin.access_end_time,
         is_extended=False,
         extension_until=None,
-        server_time_ist=format_ist_datetime()
+        server_time_ist=format_ist_datetime(),
     )
 
 
@@ -728,7 +734,7 @@ def register_company(
 def list_companies(db: Session = Depends(get_db)):
     """Returns active company names and codes for suggestions."""
     comps = db.query(Company).filter(Company.status.in_(["Active", "ACTIVE"])).order_by(Company.name.asc()).all()
-    return [{"id": c.id, "name": c.name, "code": c.code} for c in comps]
+    return [{"id": c.id, "name": c.name} for c in comps]
 
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED, summary="Manager Self-Registration (Pending Admin Approval)")
@@ -744,7 +750,24 @@ def register_manager(
     lock_reason='PENDING_APPROVAL' until approved by an administrator.
     """
     client_ip = request.client.host if request.client else "unknown"
+    clean_company_name = req.company_name.strip()
     clean_email = req.email.strip().lower()
+
+    # Resolve target company strictly by exact unique Company ID (tenant-isolated & non-guessable)
+    company = db.query(Company).filter(
+        Company.is_deleted == False,
+        func.lower(Company.code) == func.lower(clean_company_name),
+    ).first()
+    if not company:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Invalid Company ID. Please enter the exact 10-digit Company ID provided by your Company Owner.",
+        )
+    if company.status in ("Suspended", "SUSPENDED", "REJECTED"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Company '{company.name}' ({company.code}) is not accepting manager registrations.",
+        )
 
     # Format mobile number
     raw_phone = req.phone.strip()
@@ -773,7 +796,7 @@ def register_manager(
         )
 
     new_manager = User(
-        business_id=1,
+        business_id=company.id,
         email=clean_email,
         phone=clean_phone,
         full_name=req.full_name.strip(),
@@ -792,6 +815,18 @@ def register_manager(
     db.commit()
     db.refresh(new_manager)
 
+    try:
+        from app.services.email_verification_service import EmailVerificationService
+        EmailVerificationService.issue_and_send_verification(
+            db,
+            user_type="company",
+            user_id=new_manager.id,
+            email=new_manager.email,
+            full_name=new_manager.full_name,
+        )
+    except Exception:
+        pass
+
     access_control_service.log_audit(
         db=db,
         action="MANAGER_REGISTERED",
@@ -799,7 +834,8 @@ def register_manager(
         user_email=new_manager.email,
         user_role="manager",
         ip_address=client_ip,
-        details="Manager self-registered. Status: PENDING_APPROVAL."
+        details=f"Manager self-registered for company '{company.name}' ({company.code}). Status: PENDING_VERIFICATION.",
+        business_id=company.id,
     )
 
     return new_manager
@@ -890,19 +926,32 @@ def update_me(
     if req.full_name is not None and req.full_name.strip():
         current_user.full_name = req.full_name.strip()
 
-    # 2. Update Email ID
+    # 2. Update Email ID (requires re-verification & revokes existing sessions)
+    email_changed = False
     if req.email is not None and req.email.strip():
         clean_email = req.email.strip().lower()
-        existing_email = db.query(User).filter(
-            User.email.ilike(clean_email),
-            User.id != current_user.id
-        ).first()
-        if existing_email:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="This email address is already in use by another account."
-            )
-        current_user.email = clean_email
+        if clean_email != (current_user.email or "").strip().lower():
+            existing_email = db.query(User).filter(
+                User.email.ilike(clean_email),
+                User.id != current_user.id
+            ).first()
+            if existing_email:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="This email address is already in use by another account."
+                )
+            current_user.email = clean_email
+            current_user.is_email_verified = False
+            current_user.token_version += 1
+            email_changed = True
+            db.query(UserSession).filter(
+                UserSession.user_id == current_user.id,
+                UserSession.is_active == True
+            ).update({
+                UserSession.is_active: False,
+                UserSession.revoked_at: datetime.utcnow(),
+                UserSession.revoke_reason: "EMAIL_CHANGED",
+            })
 
     # 3. Update Mobile Number
     if req.phone is not None and req.phone.strip():
@@ -993,21 +1042,43 @@ def update_me(
     db.commit()
     db.refresh(current_user)
 
+    if email_changed:
+        new_token = None
+        try:
+            from app.services.email_verification_service import EmailVerificationService
+            EmailVerificationService.issue_and_send_verification(
+                db,
+                user_type="company",
+                user_id=current_user.id,
+                email=current_user.email,
+                full_name=current_user.full_name,
+            )
+        except Exception:
+            pass
+
     access_control_service.log_audit(
         db=db,
-        action="PROFILE_UPDATED",
+        action="EMAIL_CHANGED_REVERIFICATION_REQUIRED" if email_changed else "PROFILE_UPDATED",
         user_id=current_user.id,
         user_email=current_user.email,
         user_role=current_user.role,
         ip_address=client_ip,
         user_agent=user_agent,
-        details="User updated login credentials / profile information"
+        details=(
+            f"User changed email to {current_user.email}; sessions revoked and verification email dispatched."
+            if email_changed
+            else "User updated login credentials / profile information"
+        ),
     )
 
     return ProfileUpdateResponse(
         user=current_user,
         access_token=new_token,
-        message="Login credentials and profile updated successfully."
+        message=(
+            "Email updated. Please verify your new email address before signing in again."
+            if email_changed
+            else "Login credentials and profile updated successfully."
+        ),
     )
 
 
@@ -2126,6 +2197,82 @@ def get_security_alerts(
         AuditLog.action.in_(alert_actions),
     ).order_by(AuditLog.id.desc()).limit(limit).all()
     return logs
+
+
+class EmailVerificationConfirmRequest(BaseModel):
+    token: str = Field(..., min_length=16, max_length=256)
+
+
+class ResendVerificationRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=255)
+
+
+@router.post(
+    "/verify-email",
+    summary="Verify Email Address with Single-Use Token",
+    dependencies=[Depends(rate_limit(max_requests=15, window_seconds=60))],
+)
+def verify_email_address(
+    req: EmailVerificationConfirmRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    from app.services.email_verification_service import EmailVerificationService
+    client_ip = request.client.host if request.client else "unknown"
+    ok, message, meta = EmailVerificationService.verify_token(
+        db,
+        raw_token=req.token,
+        client_ip=client_ip,
+    )
+    if not ok:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=message)
+    return {
+        "verified": True,
+        "message": message,
+        "user_type": meta.get("user_type") if meta else "company",
+    }
+
+
+@router.post(
+    "/resend-verification",
+    summary="Resend Email Verification Link (Anti-Enumeration & Cooldown Protected)",
+    dependencies=[Depends(rate_limit(max_requests=5, window_seconds=300))],
+)
+def resend_verification_email(
+    req: ResendVerificationRequest,
+    db: Session = Depends(get_db),
+):
+    from app.models.platform_user import PlatformUser
+    from app.services.email_verification_service import EmailVerificationService
+
+    clean_email = (req.email or "").strip().lower()
+    generic_msg = "If an unverified account exists for this email address, a verification link has been sent."
+    if "@" not in clean_email:
+        return {"message": generic_msg}
+
+    company_user = db.query(User).filter(User.email.ilike(clean_email)).first()
+    if company_user and not company_user.is_email_verified:
+        if EmailVerificationService.check_resend_cooldown(db, user_type="company", user_id=company_user.id) is None:
+            EmailVerificationService.issue_and_send_verification(
+                db,
+                user_type="company",
+                user_id=company_user.id,
+                email=company_user.email,
+                full_name=company_user.full_name,
+            )
+
+    platform_user = db.query(PlatformUser).filter(PlatformUser.email.ilike(clean_email)).first()
+    if platform_user and not platform_user.is_email_verified:
+        if EmailVerificationService.check_resend_cooldown(db, user_type="platform", user_id=platform_user.id) is None:
+            EmailVerificationService.issue_and_send_verification(
+                db,
+                user_type="platform",
+                user_id=platform_user.id,
+                email=platform_user.email,
+                full_name=platform_user.full_name,
+            )
+
+    return {"message": generic_msg}
 
 
 

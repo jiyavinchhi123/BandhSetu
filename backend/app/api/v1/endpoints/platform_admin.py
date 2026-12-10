@@ -238,6 +238,7 @@ def accept_platform_invitation(
         permissions_json=inv.permissions_json,
         is_active=True,
         is_locked=False,
+        is_email_verified=False,
         token_version=1,
         created_by_id=inv.invited_by_id,
     )
@@ -246,6 +247,15 @@ def accept_platform_invitation(
     inv.accepted_at = datetime.utcnow()
     db.commit()
     db.refresh(new_user)
+
+    from app.services.email_verification_service import EmailVerificationService
+    EmailVerificationService.issue_and_send_verification(
+        db,
+        user_type="platform",
+        user_id=new_user.id,
+        email=new_user.email,
+        full_name=new_user.full_name,
+    )
 
     client_ip = request.client.host if request.client else "unknown"
     access_control_service.log_audit(

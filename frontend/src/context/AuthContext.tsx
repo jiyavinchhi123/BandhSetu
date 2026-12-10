@@ -219,6 +219,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsLoading(true);
     try {
       const res: LoginResponse = await api.registerCompany(payload);
+      if (!res.access_token) {
+        return res;
+      }
       localStorage.setItem('bandhej_auth_token', res.access_token);
       localStorage.setItem('bandhej_user_role', res.role);
       if (res.company_name) {

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ShieldCheck, Lock, Mail, KeyRound, AlertCircle } from 'lucide-react';
+import { ShieldCheck, Lock, Mail, KeyRound, AlertCircle, RefreshCw } from 'lucide-react';
 import { Card, Button, Input } from '../components/ui';
 import { usePlatformAuth } from '../context/PlatformAuthContext';
+import { api } from '../services/api';
 
 export const DevConsoleLogin: React.FC = () => {
   const navigate = useNavigate();
@@ -33,10 +34,15 @@ export const DevConsoleLogin: React.FC = () => {
   const [mfaCode, setMfaCode] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showResendVerification, setShowResendVerification] = useState(false);
+  const [isResending, setIsResending] = useState(false);
+  const [resendNotice, setResendNotice] = useState<string | null>(null);
 
   const handleCredentialsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setResendNotice(null);
+    setShowResendVerification(false);
     setIsLoading(true);
     try {
       const res = await loginStep1(email.trim(), password);
@@ -45,7 +51,11 @@ export const DevConsoleLogin: React.FC = () => {
       setDevCodeHint(res.dev_mfa_code || null);
       setStep('mfa');
     } catch (err: any) {
-      setError(err.message || 'Invalid platform credentials.');
+      const msg = err?.message || 'Invalid platform credentials.';
+      setError(msg);
+      if (err?.code === 'EMAIL_VERIFICATION_REQUIRED' || msg.toLowerCase().includes('verify your email')) {
+        setShowResendVerification(true);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -85,6 +95,36 @@ export const DevConsoleLogin: React.FC = () => {
             <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{error}</span>
+            </div>
+          )}
+
+          {showResendVerification && step === 'credentials' && (
+            <div className="mb-4 p-3 rounded-xl bg-[#FFF9F6] border border-[#F0E1E1] space-y-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="w-full"
+                isLoading={isResending}
+                icon={<RefreshCw className="w-3.5 h-3.5" />}
+                onClick={async () => {
+                  if (!email.trim()) return;
+                  setIsResending(true);
+                  try {
+                    const res = await api.resendVerificationEmail(email.trim());
+                    setResendNotice(res.message);
+                  } catch (e: any) {
+                    setResendNotice(e?.message || 'Could not resend verification email.');
+                  } finally {
+                    setIsResending(false);
+                  }
+                }}
+              >
+                Resend Verification Email
+              </Button>
+              {resendNotice && (
+                <p className="text-[11px] text-emerald-700">{resendNotice}</p>
+              )}
             </div>
           )}
 

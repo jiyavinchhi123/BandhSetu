@@ -45,6 +45,9 @@ export const Login: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [showResendVerification, setShowResendVerification] = useState(false);
+  const [resendEmailInput, setResendEmailInput] = useState('');
+  const [isResendingVerification, setIsResendingVerification] = useState(false);
 
   // Create Company Form State
   const [compName, setCompName] = useState('');
@@ -61,6 +64,7 @@ export const Login: React.FC = () => {
   const [isSubmittingComp, setIsSubmittingComp] = useState(false);
 
   // Manager Register Form State
+  const [regCompanyName, setRegCompanyName] = useState('');
   const [regFullName, setRegFullName] = useState('');
   const [regPhone, setRegPhone] = useState('');
   const [regEmail, setRegEmail] = useState('');
@@ -117,6 +121,7 @@ export const Login: React.FC = () => {
     setIsLoading(true);
     setErrorMessage(null);
     setSuccessMessage(null);
+    setShowResendVerification(false);
 
     try {
       const loginRes = await login(identifier.trim(), password, loginCompanyName.trim());
@@ -130,7 +135,15 @@ export const Login: React.FC = () => {
         navigate('/workers', { replace: true });
       }
     } catch (err: any) {
-      if (err.code === 'ACCOUNT_PENDING_APPROVAL') {
+      if (err.code === 'EMAIL_VERIFICATION_REQUIRED') {
+        setErrorMessage(
+          err.message || 'Please verify your email address before accessing BandhSetu.'
+        );
+        setShowResendVerification(true);
+        if (identifier.includes('@')) {
+          setResendEmailInput(identifier.trim());
+        }
+      } else if (err.code === 'ACCOUNT_PENDING_APPROVAL') {
         setErrorMessage(
           language === 'gu'
             ? 'તમારું મેનેજર એકાઉન્ટ એડમિનની મંજૂરી માટે બાકી છે. એડમિન દ્વારા મંજૂર થયા પછી જ તમે લૉગિન કરી શકશો.'
@@ -205,11 +218,13 @@ export const Login: React.FC = () => {
     setIsSubmittingComp(true);
 
     try {
-      await registerCompany({
-        company_name: compName.trim(),
+      const createdCompName = compName.trim();
+      const createdAdminEmail = compAdminEmail.trim();
+      const regRes = await registerCompany({
+        company_name: createdCompName,
         legal_name: compLegalName.trim() || undefined,
         full_name: compAdminName.trim(),
-        email: compAdminEmail.trim(),
+        email: createdAdminEmail,
         phone: compAdminPhone.trim(),
         password: compPassword.trim(),
         city: compCity.trim() || 'Jamnagar',
@@ -224,6 +239,19 @@ export const Login: React.FC = () => {
       setCompAdminPhone('');
       setCompPassword('');
       setCompConfirmPassword('');
+
+      if (!regRes?.access_token) {
+        const assignedCode = regRes?.company_code || createdCompName;
+        setLoginCompanyName(assignedCode);
+        setIdentifier(createdAdminEmail);
+        setResendEmailInput(createdAdminEmail);
+        setShowResendVerification(true);
+        setAuthMode('login');
+        setSuccessMessage(
+          `Company '${createdCompName}' registered! Your unique 10-digit Company ID is ${assignedCode} (share this ID only with your managers). Please verify your email (${createdAdminEmail}) before signing in.`
+        );
+        return;
+      }
 
       // Redirect Primary Admin directly to Company Dashboard
       navigate('/', { replace: true });
@@ -244,6 +272,13 @@ export const Login: React.FC = () => {
     e.preventDefault();
     setErrorMessage(null);
     setSuccessMessage(null);
+
+    if (!regCompanyName.trim()) {
+      setErrorMessage(
+        language === 'gu' ? 'કૃપા કરીને કંપનીનું નામ દાખલ કરો.' : 'Please enter your Company Name.'
+      );
+      return;
+    }
 
     if (!regFullName.trim()) {
       setErrorMessage(
@@ -287,7 +322,9 @@ export const Login: React.FC = () => {
     setIsSubmittingReg(true);
 
     try {
+      const targetCompany = regCompanyName.trim();
       await api.registerManager({
+        company_name: targetCompany,
         full_name: regFullName.trim(),
         phone: regPhone.trim(),
         email: regEmail.trim(),
@@ -295,6 +332,8 @@ export const Login: React.FC = () => {
       });
 
       // Clear register inputs
+      setLoginCompanyName(targetCompany);
+      setRegCompanyName('');
       setRegFullName('');
       setRegPhone('');
       setRegEmail('');
@@ -492,19 +531,59 @@ export const Login: React.FC = () => {
             </div>
           )}
 
+          {/* Resend Verification Email Helper */}
+          {showResendVerification && authMode === 'login' && (
+            <div className="mb-4 p-3 rounded-2xl bg-[#FFF9F6] border border-[#F0E1E1] space-y-2">
+              <p className="text-[11px] font-semibold text-[#30232A]">
+                {language === 'gu'
+                  ? 'ઇમેઇલ નથી મળ્યો? ફરી વેરિફિકેશન લિંક મોકલો:'
+                  : "Didn't receive the verification email?"}
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="email"
+                  value={resendEmailInput}
+                  onChange={(e) => setResendEmailInput(e.target.value)}
+                  placeholder="name@company.com"
+                  className="flex-1 px-3 py-1.5 rounded-xl border border-[#F0E1E1] text-xs bg-white"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  isLoading={isResendingVerification}
+                  onClick={async () => {
+                    if (!resendEmailInput.trim()) return;
+                    setIsResendingVerification(true);
+                    try {
+                      const res = await api.resendVerificationEmail(resendEmailInput.trim());
+                      setSuccessMessage(res.message);
+                    } catch (e: any) {
+                      setErrorMessage(e?.message || 'Could not resend verification email.');
+                    } finally {
+                      setIsResendingVerification(false);
+                    }
+                  }}
+                >
+                  Resend Verification Email
+                </Button>
+              </div>
+            </div>
+          )}
+
           {authMode === 'login' && (
             /* ==================================================== */
             /* VIEW 1: SIGN IN FORM (Company, User, Password)        */
             /* ==================================================== */
             <form className="space-y-4" onSubmit={handleLoginSubmit}>
-              {/* Company Name */}
+              {/* Company Name / Unique 10-Digit Company ID */}
               <Input
-                label={language === 'gu' ? 'કંપનીનું નામ' : 'Company Name'}
+                label={language === 'gu' ? 'કંપનીનું નામ / 10-અંકનો કંપની ID' : 'Company Name (Admin) or 10-Digit Company ID (Manager)'}
                 type="text"
                 required
                 value={loginCompanyName}
                 onChange={(e) => setLoginCompanyName(e.target.value)}
-                placeholder="e.g. Vinchhi Bandhej"
+                placeholder="e.g. Siyarang Bandhej or 4829103745"
                 leftIcon={<Building2 className="w-4 h-4" />}
               />
 
@@ -844,6 +923,17 @@ export const Login: React.FC = () => {
                     : 'Note: Registered manager accounts can only log in once approved by the administrator.'}
                 </div>
               </div>
+
+              {/* Unique 10-Digit Company ID (First Field) */}
+              <Input
+                label={language === 'gu' ? '10-અંકનો કંપની ID' : '10-Digit Company ID'}
+                type="text"
+                required
+                value={regCompanyName}
+                onChange={(e) => setRegCompanyName(e.target.value)}
+                placeholder="e.g. 4829103745 (from Company Owner)"
+                leftIcon={<Building2 className="w-4 h-4" />}
+              />
 
               {/* Full Name */}
               <Input

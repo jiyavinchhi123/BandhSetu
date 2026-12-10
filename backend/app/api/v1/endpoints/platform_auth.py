@@ -117,6 +117,15 @@ def platform_login(
     if not plat_user.is_active or plat_user.is_locked:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Platform account is inactive or locked.")
 
+    if not plat_user.is_email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "EMAIL_VERIFICATION_REQUIRED",
+                "message": "Please verify your email address before accessing BandhSetu.",
+            },
+        )
+
     # Invalidate prior unused MFA challenges
     db.query(PlatformMfaChallenge).filter(
         PlatformMfaChallenge.platform_user_id == plat_user.id,
@@ -213,6 +222,15 @@ def platform_verify_mfa(
     plat_user = db.query(PlatformUser).filter(PlatformUser.id == challenge.platform_user_id).first()
     if not plat_user or not plat_user.is_active or plat_user.is_locked:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Platform account is inactive or locked.")
+
+    if not plat_user.is_email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "EMAIL_VERIFICATION_REQUIRED",
+                "message": "Please verify your email address before accessing BandhSetu.",
+            },
+        )
 
     # Suspicious login check
     if (plat_user.last_login_ip and plat_user.last_login_ip != client_ip) or (

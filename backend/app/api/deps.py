@@ -90,6 +90,12 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    if not user.is_email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please verify your email address before accessing BandhSetu.",
+        )
+
     # Enforce per-session tracking and automatic inactivity expiration
     session_id = payload.get("jti")
     if session_id:
@@ -259,6 +265,12 @@ def get_current_platform_user(
 
     if not plat_user.is_active or plat_user.is_locked:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Platform account is inactive or locked.")
+
+    if not plat_user.is_email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please verify your email address before accessing BandhSetu.",
+        )
 
     if plat_user.token_version != payload.get("token_version", 1) or plat_user.role != payload.get("role"):
         raise HTTPException(

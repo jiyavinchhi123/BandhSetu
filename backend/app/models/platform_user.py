@@ -66,6 +66,7 @@ class PlatformUser(Base):
 
     is_active = Column(Boolean, default=True, nullable=False)
     is_locked = Column(Boolean, default=False, nullable=False)
+    is_email_verified = Column(Boolean, default=False, nullable=False)
     lock_reason = Column(String(255), nullable=True)
 
     failed_login_attempts = Column(Integer, default=0, nullable=False)

@@ -10,6 +10,7 @@ import { AdminRoute } from './components/common/AdminRoute';
 
 // Core Eager Pages (Instant First Paint for Sign-in & Dashboard/Workers)
 import { Login } from './pages/Login';
+import { VerifyEmail } from './pages/VerifyEmail';
 import { AccessLocked } from './pages/AccessLocked';
 import { Dashboard } from './pages/Dashboard';
 import { Workers } from './pages/Workers';
@@ -112,6 +113,7 @@ export const App: React.FC = () => {
 
                   {/* Public Auth Routes */}
                 <Route path="/login" element={<Login />} />
+                <Route path="/verify-email" element={<VerifyEmail />} />
                 <Route path="/access-locked" element={<AccessLocked />} />
 
                 {/* Protected App Shell */}
