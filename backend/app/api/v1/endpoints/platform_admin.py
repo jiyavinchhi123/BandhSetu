@@ -26,6 +26,7 @@ from app.models.audit_log import AuditLog
 from app.models.company import Company
 from app.models.user import User
 from app.models.user_session import UserSession
+from app.models.worker import Worker
 from app.api.deps import (
     require_any_platform_permission,
     require_platform_owner,
@@ -659,9 +660,11 @@ def get_company_directory(
 
     pg = paginate_query(q, page=page, page_size=page_size, max_page_size=100)
     comp_ids = [c.id for c in pg["items"]]
-    owner_ids = [c.owner_admin_id for c in pg["items"] if c.owner_admin_id]
+    is_owner = _plat_user.role == PLATFORM_OWNER_ROLE
 
     user_stats = {}
+    manager_counts = {}
+    artisan_counts = {}
     if comp_ids:
         rows = (
             db.query(User.business_id, func.count(User.id), func.max(User.last_login_at))
@@ -672,30 +675,56 @@ def get_company_directory(
         for bid, cnt, last_act in rows:
             user_stats[bid] = (int(cnt), last_act)
 
-    owners_map = {}
-    if owner_ids:
-        for u in db.query(User).filter(User.id.in_(owner_ids)).all():
-            owners_map[u.id] = u
+        mgr_rows = (
+            db.query(User.business_id, func.count(User.id))
+            .filter(User.business_id.in_(comp_ids), User.role == "manager")
+            .group_by(User.business_id)
+            .all()
+        )
+        for bid, cnt in mgr_rows:
+            manager_counts[bid] = int(cnt)
 
-    pg["items"] = [
-        {
+        art_rows = (
+            db.query(Worker.business_id, func.count(Worker.id))
+            .filter(Worker.business_id.in_(comp_ids))
+            .group_by(Worker.business_id)
+            .all()
+        )
+        for bid, cnt in art_rows:
+            artisan_counts[bid] = int(cnt)
+
+    owners_map = {}
+    if is_owner:
+        owner_ids = [c.owner_admin_id for c in pg["items"] if c.owner_admin_id]
+        if owner_ids:
+            for u in db.query(User).filter(User.id.in_(owner_ids)).all():
+                owners_map[u.id] = u
+
+    items_out = []
+    for c in pg["items"]:
+        entry = {
             "id": c.id,
             "code": c.code,
             "name": c.name,
             "status": c.status,
-            "city": c.city,
-            "state": c.state,
-            "owner_name": owners_map[c.owner_admin_id].full_name if c.owner_admin_id in owners_map else None,
-            "owner_email": (owners_map[c.owner_admin_id].email if c.owner_admin_id in owners_map else c.email),
+            "manager_count": manager_counts.get(c.id, 0),
+            "artisan_count": artisan_counts.get(c.id, 0),
+            "registered_users": user_stats.get(c.id, (0, None))[0],
             "suspension_reason": c.suspension_reason,
             "rejection_reason": c.rejection_reason,
             "reviewed_at": c.reviewed_at,
-            "registered_users": user_stats.get(c.id, (0, None))[0],
-            "last_activity_at": user_stats.get(c.id, (0, None))[1],
             "created_at": c.created_at,
         }
-        for c in pg["items"]
-    ]
+        # Only PLATFORM_OWNER receives owner contact metadata; Developers never see personal details
+        if is_owner:
+            entry["city"] = c.city
+            entry["state"] = c.state
+            entry["owner_name"] = owners_map[c.owner_admin_id].full_name if c.owner_admin_id in owners_map else None
+            entry["owner_email"] = owners_map[c.owner_admin_id].email if c.owner_admin_id in owners_map else c.email
+            entry["last_activity_at"] = user_stats.get(c.id, (0, None))[1]
+        items_out.append(entry)
+
+    pg["items"] = items_out
     return pg
 
 
@@ -729,43 +758,48 @@ def _get_company_owner_email(db: Session, company: Company) -> Optional[str]:
 
 @router.post(
     "/companies/{company_id}/approve",
-    summary="Approve Pending Company Registration (PLATFORM_OWNER Only)",
+    summary="Approve Pending Company Registration (Owner or companies:approve)",
     dependencies=[Depends(rate_limit(max_requests=15, window_seconds=60))],
 )
 def approve_company(
     company_id: int,
     req: CompanyApproveRequest,
     request: Request,
-    owner: PlatformUser = Depends(require_platform_owner),
+    actor: PlatformUser = Depends(require_platform_permission("companies:approve")),
     db: Session = Depends(get_db),
 ):
-    if not verify_password(req.confirm_password, owner.hashed_password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Owner password confirmation.")
+    if not verify_password(req.confirm_password, actor.hashed_password):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid password confirmation.")
 
     company = db.query(Company).filter(Company.id == company_id, Company.is_deleted == False).first()
     if not company:
         raise HTTPException(status_code=404, detail="Company not found.")
+    if actor.role != PLATFORM_OWNER_ROLE and company.status != "PENDING_REVIEW":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Platform Developers may only approve PENDING_REVIEW company registrations.",
+        )
     if company.status in ("Active", "ACTIVE"):
         raise HTTPException(status_code=409, detail="Company is already active.")
 
     now_utc = datetime.utcnow()
     company.status = "ACTIVE"
     company.reviewed_at = now_utc
-    company.reviewed_by_id = owner.id
+    company.reviewed_by_id = actor.id
     company.rejection_reason = None
     company.suspension_reason = None
     company.suspended_at = None
     company.suspended_by_id = None
 
     client_ip = request.client.host if request.client else "unknown"
-    note = (req.reason or "Approved by Platform Owner").strip()
+    note = (req.reason or f"Approved by {actor.role}").strip()
     access_control_service.log_audit(
         db=db,
         action="COMPANY_APPROVED",
-        user_email=owner.email,
-        user_role=owner.role,
+        user_email=actor.email,
+        user_role=actor.role,
         ip_address=client_ip,
-        details=f"Owner {owner.email} approved company {company.code} ({company.name}). Note: {note}",
+        details=f"{actor.role} {actor.email} approved company {company.code} ({company.name}). Note: {note}",
         business_id=0,
     )
     db.commit()
@@ -787,28 +821,33 @@ def approve_company(
 
 @router.post(
     "/companies/{company_id}/reject",
-    summary="Reject Company Registration (PLATFORM_OWNER Only)",
+    summary="Reject Pending Company Registration (Owner or companies:approve)",
     dependencies=[Depends(rate_limit(max_requests=15, window_seconds=60))],
 )
 def reject_company(
     company_id: int,
     req: CompanyStatusActionRequest,
     request: Request,
-    owner: PlatformUser = Depends(require_platform_owner),
+    actor: PlatformUser = Depends(require_platform_permission("companies:approve")),
     db: Session = Depends(get_db),
 ):
-    if not verify_password(req.confirm_password, owner.hashed_password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Owner password confirmation.")
+    if not verify_password(req.confirm_password, actor.hashed_password):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid password confirmation.")
 
     company = db.query(Company).filter(Company.id == company_id, Company.is_deleted == False).first()
     if not company:
         raise HTTPException(status_code=404, detail="Company not found.")
+    if actor.role != PLATFORM_OWNER_ROLE and company.status != "PENDING_REVIEW":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Platform Developers may only reject PENDING_REVIEW company registrations.",
+        )
 
     now_utc = datetime.utcnow()
     company.status = "REJECTED"
     company.rejection_reason = req.reason.strip()
     company.reviewed_at = now_utc
-    company.reviewed_by_id = owner.id
+    company.reviewed_by_id = actor.id
 
     _revoke_company_sessions(db, company_id, now_utc, "COMPANY_REJECTED")
 
@@ -816,10 +855,10 @@ def reject_company(
     access_control_service.log_audit(
         db=db,
         action="COMPANY_REJECTED",
-        user_email=owner.email,
-        user_role=owner.role,
+        user_email=actor.email,
+        user_role=actor.role,
         ip_address=client_ip,
-        details=f"Owner {owner.email} rejected company {company.code} ({company.name}). Reason: {company.rejection_reason}",
+        details=f"{actor.role} {actor.email} rejected company {company.code} ({company.name}). Reason: {company.rejection_reason}",
         business_id=0,
     )
     db.commit()

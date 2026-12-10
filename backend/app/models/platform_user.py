@@ -21,6 +21,7 @@ PLATFORM_PERMISSION_CATALOG = [
     {"key": "logs:read", "name": "Read Error & Audit Logs", "description": "View redacted application errors and platform audit logs."},
     {"key": "backups:verify", "name": "Verify Backup Status", "description": "View automated backup health and verification status."},
     {"key": "companies:metadata", "name": "Read Company Metadata", "description": "View non-sensitive company directory and aggregated usage analytics."},
+    {"key": "companies:approve", "name": "Approve / Reject Pending Companies", "description": "Approve or reject PENDING_REVIEW company registrations without accessing company operational data."},
     {"key": "alerts:read", "name": "Read Alerts & Incidents", "description": "View active alerts, alert history, incidents, and notifications."},
     {"key": "alerts:acknowledge", "name": "Acknowledge Alerts & Manage Incidents", "description": "Acknowledge active alerts, open incidents, and add investigation notes."},
     {"key": "alerts:resolve", "name": "Resolve Alerts & Incidents", "description": "Mark operational alerts and incidents as Resolved."},

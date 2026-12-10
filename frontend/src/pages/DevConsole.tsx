@@ -114,6 +114,7 @@ export const DevConsole: React.FC = () => {
   const canResolve = hasPermission('alerts:resolve');
   const isOwner = platformUser?.role === 'PLATFORM_OWNER';
   const canCompanies = hasPermission('companies:metadata');
+  const canApproveCompanies = isOwner || hasPermission('companies:approve');
   const canPlatformUsers =
     isOwner ||
     hasPermission('platform_users:read') ||
@@ -759,10 +760,11 @@ export const DevConsole: React.FC = () => {
                                   {c.name} ({c.code}) — PENDING REVIEW
                                 </p>
                                 <p className="text-amber-800">
-                                  Owner: {c.owner_name || 'Primary Admin'} ({c.owner_email || 'n/a'}) • Registered: {new Date(c.created_at).toLocaleString()}
+                                  {isOwner && c.owner_email ? `Owner: ${c.owner_name || 'Primary Admin'} (${c.owner_email}) • ` : ''}
+                                  Managers: {c.manager_count ?? 0} • Artisans: {c.artisan_count ?? 0} • Registered: {new Date(c.created_at).toLocaleString()}
                                 </p>
                               </div>
-                              {isOwner && (
+                              {canApproveCompanies && (
                                 <div className="flex gap-2">
                                   <Button
                                     size="sm"
@@ -853,16 +855,17 @@ export const DevConsole: React.FC = () => {
                             <thead>
                               <tr className="border-b border-[#F0E1E1] text-[#786773]">
                                 <th className="py-2 pr-4">Code</th>
-                                <th className="py-2 pr-4">Company &amp; Owner</th>
+                                <th className="py-2 pr-4">Company</th>
                                 <th className="py-2 pr-4">Status</th>
-                                <th className="py-2 pr-4">Users</th>
+                                <th className="py-2 pr-4">Managers</th>
+                                <th className="py-2 pr-4">Artisans</th>
                                 <th className="py-2 pr-4">Reason / Notes</th>
                                 <th className="py-2 pr-4">Registered</th>
-                                {isOwner && <th className="py-2">Actions</th>}
+                                {(isOwner || canApproveCompanies) && <th className="py-2">Actions</th>}
                               </tr>
                             </thead>
                             <tbody>
-                              {(companyDir ? companyDir.items : companies.map((c) => ({ ...c, last_activity_at: null, suspension_reason: null, rejection_reason: null, owner_name: null, owner_email: null }))).map((c) => {
+                              {(companyDir ? companyDir.items : companies.map((c) => ({ ...c, manager_count: 0, artisan_count: 0, last_activity_at: null, suspension_reason: null, rejection_reason: null, owner_name: null, owner_email: null }))).map((c) => {
                                 const stUp = (c.status || '').toUpperCase();
                                 const badgeVariant =
                                   stUp === 'ACTIVE' ? 'success' : stUp === 'PENDING_REVIEW' ? 'warning' : 'danger';
@@ -871,7 +874,7 @@ export const DevConsole: React.FC = () => {
                                     <td className="py-2.5 pr-4 font-mono font-bold text-[#A20D38]">{c.code}</td>
                                     <td className="py-2.5 pr-4">
                                       <p className="font-semibold">{c.name}</p>
-                                      {c.owner_email && (
+                                      {isOwner && c.owner_email && (
                                         <p className="text-[11px] text-[#786773]">
                                           {c.owner_name || 'Owner'} ({c.owner_email})
                                         </p>
@@ -880,14 +883,15 @@ export const DevConsole: React.FC = () => {
                                     <td className="py-2.5 pr-4">
                                       <Badge variant={badgeVariant}>{c.status}</Badge>
                                     </td>
-                                    <td className="py-2.5 pr-4">{c.registered_users}</td>
+                                    <td className="py-2.5 pr-4">{c.manager_count ?? 0}</td>
+                                    <td className="py-2.5 pr-4">{c.artisan_count ?? 0}</td>
                                     <td className="py-2.5 pr-4 max-w-xs truncate text-[#786773]">
                                       {c.suspension_reason || c.rejection_reason || '—'}
                                     </td>
                                     <td className="py-2.5 pr-4 text-[#786773]">{new Date(c.created_at).toLocaleDateString()}</td>
-                                    {isOwner && (
+                                    {(isOwner || canApproveCompanies) && (
                                       <td className="py-2.5 flex flex-wrap gap-1.5">
-                                        {(stUp === 'PENDING_REVIEW' || stUp === 'REJECTED') && (
+                                        {canApproveCompanies && (stUp === 'PENDING_REVIEW' || (isOwner && stUp === 'REJECTED')) && (
                                           <Button
                                             size="sm"
                                             onClick={() => {
@@ -899,7 +903,7 @@ export const DevConsole: React.FC = () => {
                                             Approve
                                           </Button>
                                         )}
-                                        {stUp === 'PENDING_REVIEW' && (
+                                        {canApproveCompanies && stUp === 'PENDING_REVIEW' && (
                                           <Button
                                             size="sm"
                                             variant="secondary"
@@ -912,7 +916,7 @@ export const DevConsole: React.FC = () => {
                                             Reject
                                           </Button>
                                         )}
-                                        {stUp === 'ACTIVE' && (
+                                        {isOwner && stUp === 'ACTIVE' && (
                                           <Button
                                             size="sm"
                                             variant="secondary"
@@ -925,7 +929,7 @@ export const DevConsole: React.FC = () => {
                                             Suspend
                                           </Button>
                                         )}
-                                        {stUp === 'SUSPENDED' && (
+                                        {isOwner && stUp === 'SUSPENDED' && (
                                           <Button
                                             size="sm"
                                             onClick={() => {
@@ -958,7 +962,7 @@ export const DevConsole: React.FC = () => {
                     )}
                   </Card>
 
-                  {compModal && isOwner && (
+                  {compModal && (isOwner || canApproveCompanies) && (
                     <Card>
                       <h3 className="font-serif text-sm font-bold text-[#30232A] mb-2">
                         {compModal.action === 'approve'
@@ -987,7 +991,7 @@ export const DevConsole: React.FC = () => {
                         />
                         <input
                           type="password"
-                          placeholder="Confirm your Owner password..."
+                          placeholder="Confirm your password..."
                           value={compPassword}
                           onChange={(e) => setCompPassword(e.target.value)}
                           className="px-3 py-2 rounded-lg border border-[#F0E1E1] text-xs"

@@ -1966,6 +1966,8 @@ export interface PlatformCompanyDirectoryItem {
   code: string;
   name: string;
   status: string;
+  manager_count?: number;
+  artisan_count?: number;
   city?: string | null;
   state?: string | null;
   owner_name?: string | null;

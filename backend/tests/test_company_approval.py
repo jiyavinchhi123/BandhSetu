@@ -161,14 +161,26 @@ def test_new_company_registration_notification_approval_and_smtp_failure_safety(
             == 403
         )
 
-        # 4. Company Directory lists PENDING_REVIEW with filter
+        # 4. Company Directory lists PENDING_REVIEW with filter; Developer without Owner role sees NO owner PII
         dir_res = client.get(
             f"/api/v1/platform/companies/directory?status=PENDING_REVIEW&search={comp_code}",
             headers={"Authorization": f"Bearer {dev_tok}"},
         )
         assert dir_res.status_code == 200
         assert dir_res.json()["total"] == 1
-        assert dir_res.json()["items"][0]["owner_email"] == owner_email
+        dev_item = dir_res.json()["items"][0]
+        assert "owner_email" not in dev_item
+        assert "owner_name" not in dev_item
+        assert "manager_count" in dev_item
+        assert "artisan_count" in dev_item
+
+        # Owner DOES see owner_email in directory
+        dir_owner = client.get(
+            f"/api/v1/platform/companies/directory?status=PENDING_REVIEW&search={comp_code}",
+            headers={"Authorization": f"Bearer {owner_tok}"},
+        )
+        assert dir_owner.status_code == 200
+        assert dir_owner.json()["items"][0]["owner_email"] == owner_email
 
         # 5. Owner approves company -> ACTIVE, audit logged, owner can log in
         app_res = client.post(
@@ -235,3 +247,75 @@ def test_new_company_registration_notification_approval_and_smtp_failure_safety(
         .first()
         is not None
     )
+
+
+def test_developer_onboarding_approval_and_strict_tenant_isolation(db_session, monkeypatch):
+    monkeypatch.setattr(settings, "REQUIRE_COMPANY_APPROVAL", True)
+    ts = datetime.now().strftime("%H%M%S%f")
+
+    with TestClient(app) as client:
+        # Register a pending company
+        reg = client.post(
+            "/api/v1/auth/register-company",
+            json={
+                "company_name": f"DevOnboard {ts}",
+                "full_name": "Secret Owner Name",
+                "email": f"secret_owner_{ts}@onboard.com",
+                "phone": f"96{ts[-8:]}",
+                "password": "StrongPass@123",
+            },
+        ).json()
+        comp_id = reg["business_id"]
+
+        # Developer with companies:metadata + companies:approve
+        dev_app_tok = _login_platform(
+            client,
+            db_session,
+            f"dev_app_{ts}@bandhsetu.com",
+            PLATFORM_DEVELOPER_ROLE,
+            ["companies:metadata", "companies:approve"],
+        )
+
+        # 1. Developer cannot access tenant manager, worker, or payment/ledger APIs
+        for ep in ("/api/v1/managers/", "/api/v1/workers/", "/api/v1/payments/ledger/1", "/api/v1/analytics/dashboard"):
+            assert client.get(ep, headers={"Authorization": f"Bearer {dev_app_tok}"}).status_code in (401, 403)
+
+        # 2. Developer can approve PENDING_REVIEW company, but NOT suspend or reactivate it
+        app_res = client.post(
+            f"/api/v1/platform/companies/{comp_id}/approve",
+            json={"confirm_password": "StrongPlat@123", "reason": "Onboarding verified"},
+            headers={"Authorization": f"Bearer {dev_app_tok}"},
+        )
+        assert app_res.status_code == 200
+        assert app_res.json()["status"] == "ACTIVE"
+
+        assert (
+            client.post(
+                f"/api/v1/platform/companies/{comp_id}/suspend",
+                json={"reason": "Should fail", "confirm_password": "StrongPlat@123"},
+                headers={"Authorization": f"Bearer {dev_app_tok}"},
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                f"/api/v1/platform/companies/{comp_id}/reactivate",
+                json={"reason": "Should fail", "confirm_password": "StrongPlat@123"},
+                headers={"Authorization": f"Bearer {dev_app_tok}"},
+            ).status_code
+            == 403
+        )
+
+        # 3. Company Owner can view their own managers, but cannot touch another company's managers
+        t_login = client.post(
+            "/api/v1/auth/login",
+            json={"company_name": f"DevOnboard {ts}", "identifier": f"secret_owner_{ts}@onboard.com", "password": "StrongPass@123"},
+        ).json()
+        tenant_tok = t_login["access_token"]
+        assert client.get("/api/v1/managers/", headers={"Authorization": f"Bearer {tenant_tok}"}).status_code == 200
+        # Cross-company IDOR on manager id=1 (Company 1) is blocked
+        assert client.put(
+            "/api/v1/managers/1/toggle-lock",
+            json={"lock": True, "reason": "IDOR"},
+            headers={"Authorization": f"Bearer {tenant_tok}"},
+        ).status_code in (403, 404)
