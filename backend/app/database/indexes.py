@@ -287,25 +287,27 @@ def ensure_multi_tenant_schema(engine: Engine) -> int:
             except Exception:
                 pass
 
-        # Seed Default Company 1 ('Vinchhi Bandhej') if not existing
-        try:
-            comp_exists = conn.execute(text("SELECT COUNT(*) FROM companies WHERE id = 1;")).scalar()
-            if not comp_exists:
-                conn.execute(text("""
-                    INSERT INTO companies (id, code, name, legal_name, owner_admin_id, status, created_at, updated_at)
-                    VALUES (1, 'COMP-0001', 'Vinchhi Bandhej', 'Vinchhi Bandhej Creations', 1, 'Active', datetime('now'), datetime('now'));
-                """))
-                conn.commit()
-        except Exception as ce:
-            logger.debug(f"Default company seed notice: {ce}")
+        # Seed Default Company 1 ('Vinchhi Bandhej') ONLY in SQLite dev / automated test environments
+        if os.getenv("TESTING") == "1" or str(engine.url).startswith("sqlite"):
+            try:
+                comp_exists = conn.execute(text("SELECT COUNT(*) FROM companies WHERE id = 1;")).scalar()
+                if not comp_exists:
+                    conn.execute(text("""
+                        INSERT INTO companies (id, code, name, legal_name, owner_admin_id, status, created_at, updated_at)
+                        VALUES (1, 'COMP-0001', 'Vinchhi Bandhej', 'Vinchhi Bandhej Creations', 1, 'Active', datetime('now'), datetime('now'));
+                    """))
+                    conn.commit()
+            except Exception as ce:
+                conn.rollback()
+                logger.debug(f"Default company seed notice: {ce}")
 
-        # Ensure Admin Bhavna Mehta (id=1) is marked as primary admin for Company 1
-        try:
-            conn.execute(text("UPDATE users SET is_primary_admin = 1, business_id = 1 WHERE id = 1;"))
-            conn.execute(text("UPDATE users SET business_id = 1 WHERE business_id IS NULL;"))
-            conn.commit()
-        except Exception:
-            pass
+            # Ensure Admin Bhavna Mehta (id=1) is marked as primary admin for Company 1
+            try:
+                conn.execute(text("UPDATE users SET is_primary_admin = 1, business_id = 1 WHERE id = 1;"))
+                conn.execute(text("UPDATE users SET business_id = 1 WHERE business_id IS NULL;"))
+                conn.commit()
+            except Exception:
+                conn.rollback()
 
         # Migrate legacy WRK-XXXX serial numbers to company initials format: e.g. VB-1, PB-1
         try:
