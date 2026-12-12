@@ -377,7 +377,8 @@ export class ApiClient {
   private baseUrl: string;
 
   constructor(baseUrl: string = API_BASE_URL) {
-    this.baseUrl = baseUrl.replace(/\/+$/, '');
+    const clean = baseUrl.replace(/\/+$/, '');
+    this.baseUrl = clean.endsWith('/api/v1') ? clean : `${clean}/api/v1`;
   }
 
   private getToken(): string | null {
