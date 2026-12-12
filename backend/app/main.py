@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 import uuid
 from datetime import date
@@ -41,8 +42,10 @@ def validate_production_security() -> None:
 def init_db_and_seed():
     """Ensure database schema exists and seed dev accounts only outside production (never resets passwords)."""
     Base.metadata.create_all(bind=engine)
-    if settings.ENVIRONMENT.lower() == "production":
-        logger.info("Production environment: skipping development seed accounts.")
+    if settings.ENVIRONMENT.lower() == "production" or not (
+        os.getenv("TESTING") == "1" or settings.normalized_database_url.startswith("sqlite")
+    ):
+        logger.info("PostgreSQL / production database: skipping development seed accounts.")
         return
 
     db = SessionLocal()
