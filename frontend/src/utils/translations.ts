@@ -995,6 +995,79 @@ export const translations: Translations = {
     en: 'Pending Consignments:',
     gu: 'બાકી નોંધ:',
   },
+  // Item Design Modal
+  edit_bandhej_item: {
+    en: 'Edit Bandhej Item',
+    gu: 'બાંધણી આઇટમ સુધારો',
+  },
+  add_new_item_design: {
+    en: 'Add New Item Design',
+    gu: 'નવી બાંધણી ડિઝાઇન ઉમેરો',
+  },
+  updating_design_prefix: {
+    en: 'Updating design #',
+    gu: 'ડિઝાઇન સુધારી રહ્યા છીએ #',
+  },
+  register_new_design_desc: {
+    en: 'Register a new design and knot tie piece rate',
+    gu: 'નવી ડિઝાઇન અને ગાંઠ બાંધવાનો ભાવ નોંધો',
+  },
+  item_design_name_label: {
+    en: 'Item / Design Name',
+    gu: 'આઇટમ / ડિઝાઇનનું નામ',
+  },
+  item_design_name_placeholder: {
+    en: 'e.g. Royal Khatri Saree, Rani Bandhani Dupatta',
+    gu: 'દા.ત. રોયલ ખત્રી સાડી, રાણી બાંધણી દુપટ્ટો',
+  },
+  item_type_label: {
+    en: 'Type (Suit, Dupatta, Saree...)',
+    gu: 'પ્રકાર (સુટ, દુપટ્ટો, સાડી...)',
+  },
+  item_type_placeholder: {
+    en: 'e.g. Saree, Suit, Dupatta',
+    gu: 'દા.ત. સાડી, સુટ, દુપટ્ટો',
+  },
+  price_per_piece_label: {
+    en: 'Price per Piece (₹)',
+    gu: 'એક પીસનો ભાવ (₹)',
+  },
+  work_option_sarkam_choot: {
+    en: 'Work Option (Sarkam / Choot)',
+    gu: 'કામનો પ્રકાર (સરકમ / છૂટ)',
+  },
+  sarkam_label: {
+    en: 'Sarkam',
+    gu: 'સરકમ',
+  },
+  choot_label: {
+    en: 'Choot',
+    gu: 'છૂટ',
+  },
+  active_in_catalogue_label: {
+    en: 'Active in Work Distribution Catalogue',
+    gu: 'કામ વિતરણ સૂચિમાં ચાલુ (Active)',
+  },
+  price_change_policy_title: {
+    en: 'Price Change Policy:',
+    gu: 'ભાવ ફેરફાર નિયમ:',
+  },
+  price_change_policy_desc: {
+    en: 'Updating the price here applies exclusively to new work consignments. Past worker ledger batches will maintain their historical rate.',
+    gu: 'અહીં ભાવ બદલવાથી માત્ર નવા આપેલા કામ પર જ લાગુ પડશે. જૂની ખાતાવહીના હિસાબમાં જૂનો ભાવ જળવાઈ રહેશે.',
+  },
+  saving_btn: {
+    en: 'Saving...',
+    gu: 'સાચવી રહ્યા છીએ...',
+  },
+  update_catalogue_btn: {
+    en: 'Update Catalogue',
+    gu: 'સૂચિ અપડેટ કરો',
+  },
+  add_to_catalogue_btn: {
+    en: 'Add to Catalogue',
+    gu: 'સૂચિમાં ઉમેરો',
+  },
 };
 
 const entityDictionary: Record<string, string> = {

@@ -515,12 +515,14 @@ export const Items: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-900 text-lg">
-                    {editingItem ? 'Edit Bandhej Item' : 'Add New Item Design'}
+                    {editingItem
+                      ? t('edit_bandhej_item', 'Edit Bandhej Item')
+                      : t('add_new_item_design', 'Add New Item Design')}
                   </h3>
                   <p className="text-xs text-slate-500">
                     {editingItem
-                      ? `Updating design #${editingItem.id}`
-                      : 'Register a new design and knot tie piece rate'}
+                      ? `${t('updating_design_prefix', 'Updating design #')}${editingItem.id}`
+                      : t('register_new_design_desc', 'Register a new design and knot tie piece rate')}
                   </p>
                 </div>
               </div>
@@ -538,7 +540,7 @@ export const Items: React.FC = () => {
             <form onSubmit={handleSubmit} className="mt-4 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Item / Design Name <span className="text-rose-500">*</span>
+                  {t('item_design_name_label', 'Item / Design Name')} <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
@@ -547,7 +549,7 @@ export const Items: React.FC = () => {
                   onChange={(e) =>
                     setFormData({ ...formData, item_name: e.target.value })
                   }
-                  placeholder="e.g. Royal Khatri Saree, Rani Bandhani Dupatta"
+                  placeholder={t('item_design_name_placeholder', 'e.g. Royal Khatri Saree, Rani Bandhani Dupatta')}
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
                 />
               </div>
@@ -555,7 +557,7 @@ export const Items: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Type (Suit, Dupatta, Saree...)
+                    {t('item_type_label', 'Type (Suit, Dupatta, Saree...)')}
                   </label>
                   <input
                     type="text"
@@ -563,14 +565,14 @@ export const Items: React.FC = () => {
                     onChange={(e) =>
                       setFormData({ ...formData, item_type: e.target.value })
                     }
-                    placeholder="e.g. Saree, Suit, Dupatta"
+                    placeholder={t('item_type_placeholder', 'e.g. Saree, Suit, Dupatta')}
                     className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Price per Piece (₹) <span className="text-rose-500">*</span>
+                    {t('price_per_piece_label', 'Price per Piece (₹)')} <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
                     <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-semibold">
@@ -595,7 +597,7 @@ export const Items: React.FC = () => {
               {/* Work Option: Sarkam or Choot checkboxes */}
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
                 <label className="block text-xs font-semibold text-slate-700">
-                  Work Option (Sarkam / Choot)
+                  {t('work_option_sarkam_choot', 'Work Option (Sarkam / Choot)')}
                 </label>
                 <div className="flex items-center gap-6 pt-1">
                   <label className="flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer select-none">
@@ -607,7 +609,7 @@ export const Items: React.FC = () => {
                       }
                       className="w-4 h-4 rounded text-brand-600 focus:ring-brand-500 border-slate-300"
                     />
-                    <span>Sarkam</span>
+                    <span>{t('sarkam_label', 'Sarkam')}</span>
                   </label>
                   <label className="flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer select-none">
                     <input
@@ -618,7 +620,7 @@ export const Items: React.FC = () => {
                       }
                       className="w-4 h-4 rounded text-brand-600 focus:ring-brand-500 border-slate-300"
                     />
-                    <span>Choot</span>
+                    <span>{t('choot_label', 'Choot')}</span>
                   </label>
                 </div>
               </div>
@@ -637,7 +639,7 @@ export const Items: React.FC = () => {
                   htmlFor="is_active_toggle"
                   className="text-xs font-medium text-slate-700 cursor-pointer select-none"
                 >
-                  Active in Work Distribution Catalogue
+                  {t('active_in_catalogue_label', 'Active in Work Distribution Catalogue')}
                 </label>
               </div>
 
@@ -645,7 +647,8 @@ export const Items: React.FC = () => {
                 <div className="p-3 bg-amber-50 rounded-xl border border-amber-200/80 flex items-start gap-2.5 text-amber-900 text-xs">
                   <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                   <span>
-                    <strong>Price Change Policy:</strong> Updating the price here applies exclusively to new work consignments. Past worker ledger batches will maintain their historical rate.
+                    <strong>{t('price_change_policy_title', 'Price Change Policy:')}</strong>{' '}
+                    {t('price_change_policy_desc', 'Updating the price here applies exclusively to new work consignments. Past worker ledger batches will maintain their historical rate.')}
                   </span>
                 </div>
               )}
@@ -659,7 +662,7 @@ export const Items: React.FC = () => {
                   }}
                   className="px-4 py-2.5 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
                 >
-                  Cancel
+                  {t('cancel', 'Cancel')}
                 </button>
                 <button
                   type="submit"
@@ -667,10 +670,10 @@ export const Items: React.FC = () => {
                   className="px-5 py-2.5 text-xs font-medium text-white bg-brand-600 hover:bg-brand-700 rounded-xl shadow-sm transition-all disabled:opacity-50"
                 >
                   {submitting
-                    ? 'Saving...'
+                    ? t('saving_btn', 'Saving...')
                     : editingItem
-                      ? 'Update Catalogue'
-                      : 'Add to Catalogue'}
+                      ? t('update_catalogue_btn', 'Update Catalogue')
+                      : t('add_to_catalogue_btn', 'Add to Catalogue')}
                 </button>
               </div>
             </form>
