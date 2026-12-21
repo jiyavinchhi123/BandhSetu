@@ -100,32 +100,40 @@ class WorkerService:
 
         if q and isinstance(q, str) and q.strip():
             raw_q = q.strip()
-            term = f"%{raw_q.lower()}%"
-            conditions = [
-                func.lower(Worker.serial_number).like(term),
-                func.lower(Worker.full_name).like(term),
-                Worker.phone.like(term),
-                func.lower(Worker.town).like(term),
-                func.lower(Worker.address).like(term),
-                func.lower(Worker.city).like(term),
-                func.lower(Worker.village).like(term),
-            ]
-
-            # Allow direct numeric ID searching: typing "1", "2", "3" matches "PB-1", "VB-1", "WRK-0001", etc.
-            if raw_q.isdigit():
+            # Short bare numbers (1-3 digits, e.g. "1", "2", "4") are Artisan Serial ID lookups
+            # rather than phone-number substring searches (which would match random digits in 10-digit phones).
+            if raw_q.isdigit() and len(raw_q) <= 3:
                 num = int(raw_q)
-                conditions.extend([
+                conditions = [
                     Worker.serial_number.ilike(f"%-{num}"),
                     Worker.serial_number.ilike(f"%-{num:04d}"),
                     Worker.serial_number == raw_q,
-                ])
+                ]
             else:
-                # Also support typing without hyphen (e.g. "pb1" matches "PB-1")
-                clean_term = raw_q.replace("-", "").replace(" ", "").lower()
-                if clean_term:
-                    conditions.append(
-                        func.replace(func.replace(func.lower(Worker.serial_number), "-", ""), " ", "").like(f"%{clean_term}%")
-                    )
+                term = f"%{raw_q.lower()}%"
+                conditions = [
+                    func.lower(Worker.serial_number).like(term),
+                    func.lower(Worker.full_name).like(term),
+                    Worker.phone.like(term),
+                    func.lower(Worker.town).like(term),
+                    func.lower(Worker.address).like(term),
+                    func.lower(Worker.city).like(term),
+                    func.lower(Worker.village).like(term),
+                ]
+                if raw_q.isdigit():
+                    num = int(raw_q)
+                    conditions.extend([
+                        Worker.serial_number.ilike(f"%-{num}"),
+                        Worker.serial_number.ilike(f"%-{num:04d}"),
+                        Worker.serial_number == raw_q,
+                    ])
+                else:
+                    # Also support typing without hyphen (e.g. "pb1" matches "PB-1")
+                    clean_term = raw_q.replace("-", "").replace(" ", "").lower()
+                    if clean_term:
+                        conditions.append(
+                            func.replace(func.replace(func.lower(Worker.serial_number), "-", ""), " ", "").like(f"%{clean_term}%")
+                        )
 
             query = query.filter(or_(*conditions))
 
