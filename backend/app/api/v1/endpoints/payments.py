@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.models.user import User
-from app.api.deps import get_current_user, require_admin
+from app.api.deps import get_current_user, require_admin, require_manager_or_admin
 from app.services.payment_service import PaymentService
 from app.services.access_control_service import access_control_service
 from app.core.idempotency import idempotency_engine
@@ -34,7 +34,7 @@ def record_advance(
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_manager_or_admin),
 ):
     """
     Records an advance / withdrawal taken by an artisan:
@@ -85,7 +85,7 @@ def record_payout(
     request: Request,
     response: Response,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_manager_or_admin),
 ):
     """
     Records a wage payout (Cash, UPI, Bank Transfer) to an artisan:
@@ -136,7 +136,7 @@ def get_money_ledger(
     start_date: Annotated[Optional[date], Query(description="Filter by start date")] = None,
     end_date: Annotated[Optional[date], Query(description="Filter by end date")] = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_manager_or_admin),
 ):
     """
     Retrieves the complete Money Debit-Credit Ledger:

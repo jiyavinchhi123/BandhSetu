@@ -44,7 +44,6 @@ import { MoneyDebitCreditLedger } from '../components/ledger/MoneyDebitCreditLed
 import { formatINR, formatIndianDate, formatTelHref } from '../utils/formatters';
 import { useToast } from '../hooks/useToast';
 import { useLanguage } from '../context/LanguageContext';
-import { useAuth } from '../context/AuthContext';
 import { translateEntityName } from '../utils/translations';
 
 const KNOT_STYLES = [
@@ -68,8 +67,6 @@ export const WorkerProfile: React.FC = () => {
   const navigate = useNavigate();
   const { showToast } = useToast();
   const { t, language } = useLanguage();
-  const { role } = useAuth();
-  const isAdmin = role === 'admin';
 
   const workerId = Number(id);
 
@@ -127,9 +124,7 @@ export const WorkerProfile: React.FC = () => {
         api.getWorker(workerId),
         api.getWorkerWorkDistribution(workerId),
         api.getWorkerMaterialLedger(workerId),
-        isAdmin
-          ? api.getWorkerPayments(workerId).catch((err: any) => (err?.status === 403 ? [] : Promise.reject(err)))
-          : Promise.resolve([]),
+        api.getWorkerPayments(workerId),
         api.getWorkerTimeline(workerId),
         api.getMaterialDebitCreditLedger(workerId).catch(() => null),
       ]);
@@ -157,7 +152,7 @@ export const WorkerProfile: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [workerId, isAdmin, showToast, navigate]);
+  }, [workerId, showToast, navigate]);
 
   useEffect(() => {
     loadWorkerData();
@@ -626,17 +621,15 @@ export const WorkerProfile: React.FC = () => {
             >
               {t('receive_return', 'Receive Return')}
             </Button>
-            {isAdmin && (
-              <Button
-                variant="outline"
-                size="sm"
-                icon={<IndianRupee className="w-3.5 h-3.5 text-slate-600" />}
-                onClick={handleOpenPaymentModal}
-                className="border-slate-200 text-slate-700 bg-white hover:bg-slate-50 font-medium text-xs shadow-2xs flex-1 sm:flex-initial justify-center min-w-[95px]"
-              >
-                {t('make_payment', 'Make Payment')}
-              </Button>
-            )}
+            <Button
+              variant="outline"
+              size="sm"
+              icon={<IndianRupee className="w-3.5 h-3.5 text-slate-600" />}
+              onClick={handleOpenPaymentModal}
+              className="border-slate-200 text-slate-700 bg-white hover:bg-slate-50 font-medium text-xs shadow-2xs flex-1 sm:flex-initial justify-center min-w-[95px]"
+            >
+              {t('make_payment', 'Make Payment')}
+            </Button>
           </div>
         </div>
 
@@ -806,8 +799,7 @@ export const WorkerProfile: React.FC = () => {
           </div>
         </div>
 
-        {/* INTEGRATED SECTION 2: WAGE DISBURSEMENTS & CASH ADVANCES (Admin Only) */}
-        {isAdmin && (
+        {/* INTEGRATED SECTION 2: WAGE DISBURSEMENTS & CASH ADVANCES */}
         <div className="pt-4 border-t border-slate-200 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
@@ -886,7 +878,6 @@ export const WorkerProfile: React.FC = () => {
             </div>
           )}
         </div>
-        )}
       </Card>
 
       {/* MODAL: GIVE WORK / MATERIAL DISTRIBUTION FORM (Exact match to Work Batches Give Work Form) */}

@@ -219,10 +219,10 @@ def get_earnings_ledger(
 
 
 # --- Profile Tab 6: Advances and Payments ---
-@router.get("/{worker_id}/payments", response_model=List[PaymentRecordResponse], summary="Worker Advances and Payment History (Admin Only)")
+@router.get("/{worker_id}/payments", response_model=List[PaymentRecordResponse], summary="Worker Advances and Payment History")
 def get_payment_records(
     worker_id: int,
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_manager_or_admin),
     db: Session = Depends(get_db)
 ):
     """Returns wage disbursements and cash/UPI advances."""
@@ -235,11 +235,11 @@ def get_payment_records(
     ).order_by(PaymentRecord.id.desc()).all()
 
 
-@router.post("/{worker_id}/payment", response_model=PaymentRecordResponse, status_code=status.HTTP_201_CREATED, summary="Record Wage Payout or Advance (Admin Only)")
+@router.post("/{worker_id}/payment", response_model=PaymentRecordResponse, status_code=status.HTTP_201_CREATED, summary="Record Wage Payout or Advance")
 def record_worker_payment(
     worker_id: int,
     data: PaymentRecordCreate,
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_manager_or_admin),
     db: Session = Depends(get_db)
 ):
     """Disburses wage payout or records cash advance, adjusting payable balance."""
