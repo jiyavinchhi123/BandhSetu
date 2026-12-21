@@ -400,6 +400,7 @@ export class ApiClient {
   private async handleResponseError(response: Response, defaultMessage: string): Promise<never> {
     let message = defaultMessage;
     let code = 'ERROR';
+    let emergencyContact: string | null = null;
     try {
       const data = await response.json();
       if (typeof data.detail === 'string') {
@@ -407,6 +408,7 @@ export class ApiClient {
       } else if (data.detail?.message) {
         message = data.detail.message;
         code = data.detail.code || code;
+        emergencyContact = data.detail.emergency_contact || null;
       } else if (Array.isArray(data.detail)) {
         message = data.detail.map((e: any) => `${e.loc?.slice(-1)[0] || 'field'}: ${e.msg}`).join(', ');
       }
@@ -419,6 +421,7 @@ export class ApiClient {
     const err = new Error(message);
     (err as any).status = response.status;
     (err as any).code = code;
+    (err as any).emergencyContact = emergencyContact;
     throw err;
   }
 
@@ -458,6 +461,7 @@ export class ApiClient {
       const error = new Error(errorMsg);
       (error as any).code = code;
       (error as any).status = response.status;
+      (error as any).emergencyContact = data.detail?.emergency_contact || null;
       throw error;
     }
     return data as LoginResponse;
@@ -477,6 +481,7 @@ export class ApiClient {
       const error = new Error(errorMsg);
       (error as any).code = code;
       (error as any).status = response.status;
+      (error as any).emergencyContact = data.detail?.emergency_contact || null;
       throw error;
     }
     return data as LoginResponse;
@@ -623,6 +628,7 @@ export class ApiClient {
       const error = new Error(data.detail?.message || data.detail || 'Session expired');
       (error as any).code = data.detail?.code || 'SESSION_EXPIRED';
       (error as any).status = response.status;
+      (error as any).emergencyContact = data.detail?.emergency_contact || null;
       throw error;
     }
     return data as UserProfile;

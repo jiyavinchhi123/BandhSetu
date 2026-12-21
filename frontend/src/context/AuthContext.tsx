@@ -13,6 +13,7 @@ interface AuthContextType {
   isLoading: boolean;
   isLockedOut: boolean;
   lockMessage: string | null;
+  lockEmergencyContact: string | null;
   login: (identifier: string, password: string, companyName?: string) => Promise<LoginResponse>;
   registerCompany: (payload: CompanyRegisterPayload) => Promise<LoginResponse>;
   logout: () => Promise<void>;
@@ -29,6 +30,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isLockedOut, setIsLockedOut] = useState<boolean>(false);
   const [lockMessage, setLockMessage] = useState<string | null>(null);
+  const [lockEmergencyContact, setLockEmergencyContact] = useState<string | null>(
+    () => sessionStorage.getItem('bandhej_lock_emergency_contact')
+  );
 
   const [companyName, setCompanyName] = useState<string>(
     () => localStorage.getItem('bandhej_company_name') || 'Vinchhi Bandhej'
@@ -60,9 +64,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsPrimaryAdmin(false);
   }, []);
 
-  const triggerLockout = useCallback((message: string) => {
+  const triggerLockout = useCallback((message: string, emergencyContact?: string | null) => {
     setIsLockedOut(true);
     setLockMessage(message);
+    const contact = emergencyContact || null;
+    setLockEmergencyContact(contact);
+    if (contact) {
+      sessionStorage.setItem('bandhej_lock_emergency_contact', contact);
+    } else {
+      sessionStorage.removeItem('bandhej_lock_emergency_contact');
+    }
     clearAuth();
   }, [clearAuth]);
 
@@ -88,7 +99,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLockMessage(null);
     } catch (err: any) {
       if (err.code === 'ACCESS_HOURS_EXPIRED' || err.code === 'ACCOUNT_LOCKED') {
-        triggerLockout(err.message || 'Access hours have ended or account locked by Owner.');
+        triggerLockout(
+          err.message || 'Access hours have ended or account locked by Owner.',
+          err.emergencyContact || null
+        );
       } else {
         clearAuth();
       }
@@ -208,6 +222,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (err.code === 'ACCESS_HOURS_EXPIRED' || err.code === 'ACCOUNT_LOCKED') {
         setIsLockedOut(true);
         setLockMessage(err.message || 'Access blocked by schedule or manual lock.');
+        const contact = err.emergencyContact || null;
+        setLockEmergencyContact(contact);
+        if (contact) {
+          sessionStorage.setItem('bandhej_lock_emergency_contact', contact);
+        } else {
+          sessionStorage.removeItem('bandhej_lock_emergency_contact');
+        }
       }
       throw err;
     } finally {
@@ -261,12 +282,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       clearAuth();
       setIsLockedOut(false);
       setLockMessage(null);
+      setLockEmergencyContact(null);
+      sessionStorage.removeItem('bandhej_lock_emergency_contact');
     }
   };
 
   const clearLockout = () => {
     setIsLockedOut(false);
     setLockMessage(null);
+    setLockEmergencyContact(null);
+    sessionStorage.removeItem('bandhej_lock_emergency_contact');
   };
 
   const updateUserSession = useCallback((updatedUser: UserProfile, newToken?: string | null) => {
@@ -291,6 +316,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoading,
         isLockedOut,
         lockMessage,
+        lockEmergencyContact,
         login,
         registerCompany,
         logout,

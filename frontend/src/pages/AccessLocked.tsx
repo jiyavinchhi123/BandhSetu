@@ -7,7 +7,7 @@ import { formatTelHref } from '../utils/formatters';
 
 export const AccessLocked: React.FC = () => {
   const navigate = useNavigate();
-  const { lockMessage, clearLockout, logout } = useAuth();
+  const { lockMessage, lockEmergencyContact, clearLockout, logout } = useAuth();
   const [currentIstTime, setCurrentIstTime] = useState('');
 
   useEffect(() => {
@@ -72,13 +72,17 @@ export const AccessLocked: React.FC = () => {
           </div>
           <div className="flex items-center justify-between">
             <span>Workshop Emergency Contact:</span>
-            <a
-              href={formatTelHref('+91 94269 27175') || 'tel:+919426927175'}
-              aria-label="Call Workshop Emergency Contact +91 94269 27175"
-              className="font-semibold text-[#A20D38] flex items-center gap-1 font-mono hover:underline"
-            >
-              <PhoneCall className="w-3.5 h-3.5" /> +91 94269 27175
-            </a>
+            {lockEmergencyContact ? (
+              <a
+                href={formatTelHref(lockEmergencyContact) || undefined}
+                aria-label={`Call Workshop Emergency Contact ${lockEmergencyContact}`}
+                className="font-semibold text-[#A20D38] flex items-center gap-1 font-mono hover:underline"
+              >
+                <PhoneCall className="w-3.5 h-3.5" /> {lockEmergencyContact}
+              </a>
+            ) : (
+              <span className="font-semibold text-[#30232A]">Contact Company Admin</span>
+            )}
           </div>
         </div>
 

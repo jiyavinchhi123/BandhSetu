@@ -358,6 +358,7 @@ def login(
                     "message": reason,
                     "server_time_ist": format_ist_datetime(),
                     "role": user.role,
+                    "emergency_contact": access_control_service.get_company_admin_contact(db, user.business_id),
                 }
             )
 

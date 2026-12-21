@@ -111,6 +111,32 @@ class AccessControlService:
             f"Manager access hours ({start_12} – {end_12} IST) have ended. Current time: {now_ist.strftime('%I:%M %p IST')}."
         )
 
+    @staticmethod
+    def get_company_admin_contact(db: Optional[Session], business_id: Optional[int]) -> Optional[str]:
+        """Returns the Primary Admin's phone number for the given company (falling back to company phone)."""
+        if db is None or not business_id:
+            return None
+        try:
+            admin_user = (
+                db.query(User)
+                .filter(
+                    User.business_id == business_id,
+                    User.role == "admin",
+                    User.is_active == True,
+                )
+                .order_by(User.is_primary_admin.desc(), User.id.asc())
+                .first()
+            )
+            if admin_user and admin_user.phone:
+                return admin_user.phone
+            from app.models.company import Company
+            comp = db.query(Company).filter(Company.id == business_id).first()
+            if comp and comp.phone:
+                return comp.phone
+        except Exception:
+            return None
+        return None
+
     def verify_manager_access_or_raise(
         self,
         user: User,
@@ -135,6 +161,7 @@ class AccessControlService:
                     "message": reason,
                     "server_time_ist": format_ist_datetime(now_ist),
                     "role": user.role,
+                    "emergency_contact": self.get_company_admin_contact(db, user.business_id),
                 }
             )
 
