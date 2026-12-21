@@ -1122,6 +1122,37 @@ const entityDictionary: Record<string, string> = {
   'Modal': 'મોડાલ',
   'Cotton': 'કોટન',
   'Pure Silk': 'પ્યોર સિલ્ક',
+  // Common artisan names & address terms
+  'Patel': 'પટેલ',
+  'Patan': 'પાટણ',
+  'Kmbl': 'ખંભાળિયા',
+  'Khambhalia': 'ખંભાળિયા',
+  'Khambhaliya': 'ખંભાળિયા',
+  'Chowk': 'ચોક',
+  'Chawk': 'ચોક',
+  'Bazar': 'બજાર',
+  'Bazaar': 'બજાર',
+  'Nagar': 'નગર',
+  'Road': 'રોડ',
+  'Street': 'શેરી',
+  'Gali': 'ગલી',
+  'Near': 'પાસે',
+  'Opp': 'સામે',
+  'Behind': 'પાછળ',
+  'Ambaji': 'અંબાજી',
+  'Ajmer': 'અજમેર',
+  'Pir': 'પીર',
+  'Hawai': 'હવાઈ',
+  'Pooja': 'પૂજા',
+  'Puja': 'પૂજા',
+  'Vahida': 'વહીદા',
+  'Nazma': 'નઝમા',
+  'Purnaba': 'પૂર્ણાબા',
+  'Sukhadevsinh': 'સુખદેવસિંહ',
+  'Imtihas': 'ઇમ્તિહાસ',
+  'Imtiaz': 'ઇમ્તિયાઝ',
+  'ben': 'બેન',
+  'bhai': 'ભાઈ',
   // Knot styles
   'Bharti': 'ભારતી',
   'Ekdali': 'એકડાળી',
@@ -1134,19 +1165,165 @@ const entityDictionary: Record<string, string> = {
   'Sarkam': 'સરકમ',
 };
 
+const INITIAL_VOWELS: [string, string][] = [
+  ['aa', 'આ'],
+  ['ai', 'ઐ'],
+  ['au', 'ઔ'],
+  ['ou', 'ઔ'],
+  ['ee', 'ઈ'],
+  ['ii', 'ઈ'],
+  ['oo', 'ઊ'],
+  ['uu', 'ઊ'],
+  ['a', 'અ'],
+  ['i', 'ઇ'],
+  ['u', 'ઉ'],
+  ['e', 'એ'],
+  ['o', 'ઓ'],
+];
+
+const VOWEL_MATRAS: [string, string][] = [
+  ['aa', 'ા'],
+  ['ai', 'ૈ'],
+  ['au', 'ૌ'],
+  ['ou', 'ૌ'],
+  ['ee', 'ી'],
+  ['ii', 'ી'],
+  ['oo', 'ૂ'],
+  ['uu', 'ૂ'],
+  ['a', ''],
+  ['i', 'િ'],
+  ['u', 'ુ'],
+  ['e', 'ે'],
+  ['o', 'ો'],
+];
+
+const CONSONANTS: [string, string][] = [
+  ['ksh', 'ક્ષ'],
+  ['gny', 'જ્ઞ'],
+  ['dny', 'જ્ઞ'],
+  ['shr', 'શ્ર'],
+  ['chh', 'છ'],
+  ['kh', 'ખ'],
+  ['gh', 'ઘ'],
+  ['ch', 'ચ'],
+  ['jh', 'ઝ'],
+  ['th', 'થ'],
+  ['dh', 'ધ'],
+  ['ph', 'ફ'],
+  ['bh', 'ભ'],
+  ['sh', 'શ'],
+  ['k', 'ક'],
+  ['g', 'ગ'],
+  ['c', 'ક'],
+  ['j', 'જ'],
+  ['t', 'ત'],
+  ['d', 'દ'],
+  ['n', 'ન'],
+  ['p', 'પ'],
+  ['f', 'ફ'],
+  ['b', 'બ'],
+  ['m', 'મ'],
+  ['y', 'ય'],
+  ['r', 'ર'],
+  ['l', 'લ'],
+  ['v', 'વ'],
+  ['w', 'વ'],
+  ['s', 'સ'],
+  ['h', 'હ'],
+  ['z', 'ઝ'],
+  ['q', 'ક'],
+  ['x', 'ક્સ'],
+];
+
+function transliterateWordToGujarati(word: string): string {
+  const lower = word.toLowerCase();
+  let i = 0;
+  let out = '';
+  let prevWasConsonant = false;
+
+  while (i < lower.length) {
+    // Handle vowels
+    const vowelList = prevWasConsonant ? VOWEL_MATRAS : INITIAL_VOWELS;
+    let matchedVowel = false;
+    for (const [pat, rep] of vowelList) {
+      if (lower.startsWith(pat, i)) {
+        // Word-final single 'a' in Indian names/places -> 'ા' (e.g., purnaba, nazma, pooja)
+        if (prevWasConsonant && pat === 'a' && i + 1 === lower.length) {
+          out += 'ા';
+        } else if (prevWasConsonant && pat === 'i' && i + 1 === lower.length) {
+          out += 'ી';
+        } else {
+          out += rep;
+        }
+        i += pat.length;
+        prevWasConsonant = false;
+        matchedVowel = true;
+        break;
+      }
+    }
+    if (matchedVowel) continue;
+
+    // Handle consonants
+    let matchedConsonant = false;
+    for (const [pat, rep] of CONSONANTS) {
+      if (lower.startsWith(pat, i)) {
+        if (prevWasConsonant) {
+          // Nasal 'n' or 'm' before another consonant renders cleanly as anusvara 'ં'
+          if (out.endsWith('ન') || out.endsWith('મ')) {
+            out = out.slice(0, -1) + 'ં';
+          } else {
+            out += '્';
+          }
+        }
+        out += rep;
+        i += pat.length;
+        prevWasConsonant = true;
+        matchedConsonant = true;
+        break;
+      }
+    }
+    if (matchedConsonant) continue;
+
+    // Fallback for any unhandled character
+    out += word[i];
+    i += 1;
+    prevWasConsonant = false;
+  }
+
+  return out;
+}
+
+const sortedDictionaryEntries = Object.entries(entityDictionary).sort(
+  (a, b) => b[0].length - a[0].length
+);
+
 export function translateEntityName(text: string | null | undefined, language: Language): string {
   if (!text) return '';
   if (language !== 'gu') return text;
-  
-  if (entityDictionary[text]) {
-    return entityDictionary[text];
+
+  const trimmed = text.trim();
+  if (entityDictionary[trimmed]) {
+    return entityDictionary[trimmed];
   }
 
   let translated = text;
-  for (const [en, gu] of Object.entries(entityDictionary)) {
-    if (translated.includes(en)) {
-      translated = translated.split(en).join(gu);
-    }
+  // 1. Replace known dictionary phrases/words (case-insensitive, word-boundary safe for short tokens)
+  for (const [en, gu] of sortedDictionaryEntries) {
+    const escaped = en.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = /^[A-Za-z0-9]+$/.test(en)
+      ? new RegExp(`\\b${escaped}\\b`, 'gi')
+      : new RegExp(escaped, 'gi');
+    translated = translated.replace(regex, gu);
   }
+
+  // 2. Also handle suffix 'ben' / 'bhai' attached to names (e.g. vahidaben -> વહીદાબેન)
+  translated = translated.replace(/([A-Za-z]+)(ben|bhai)\b/gi, (_, stem, suffix) => {
+    const guSuffix = suffix.toLowerCase() === 'ben' ? 'બેન' : 'ભાઈ';
+    return `${translateEntityName(stem, 'gu')}${guSuffix}`;
+  });
+
+  // 3. Phonetic transliteration for any remaining ASCII words (artisan names, custom villages/streets)
+  translated = translated.replace(/[A-Za-z]{2,}/g, (word) => transliterateWordToGujarati(word));
+
   return translated;
 }
