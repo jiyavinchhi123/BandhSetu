@@ -1,8 +1,11 @@
+import logging
 from datetime import date, datetime, timedelta
 from typing import List, Optional, Dict, Any
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, func
+from sqlalchemy import desc, func, case
 from fastapi import HTTPException, status
+
+logger = logging.getLogger(__name__)
 
 from app.models.worker import Worker
 from app.models.item import Item
@@ -292,7 +295,10 @@ class DistributionService:
                 # 3. Atomic Update Worker counters on DB engine level
                 db.query(Worker).filter(Worker.id == worker.id).update(
                     {
-                        Worker.pending_pieces: func.max(0, Worker.pending_pieces - total_returning),
+                        Worker.pending_pieces: case(
+                            (Worker.pending_pieces - total_returning > 0, Worker.pending_pieces - total_returning),
+                            else_=0,
+                        ),
                         Worker.payable_balance: Worker.payable_balance + earned_wage,
                         Worker.total_earned: Worker.total_earned + earned_wage,
                         Worker.version: Worker.version + 1,

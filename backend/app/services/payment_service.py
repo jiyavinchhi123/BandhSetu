@@ -3,7 +3,7 @@ import secrets
 from datetime import date, datetime, timedelta
 from typing import List, Optional
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, and_, func
+from sqlalchemy import desc, and_, func, case
 from fastapi import HTTPException, status
 
 from app.database.session import atomic_transaction
@@ -455,7 +455,10 @@ class PaymentService:
                     db.query(Worker).filter(Worker.id == worker.id).update(
                         {
                             Worker.payable_balance: Worker.payable_balance - credit_val,
-                            Worker.total_earned: func.max(0.0, Worker.total_earned - credit_val),
+                            Worker.total_earned: case(
+                                (Worker.total_earned - credit_val > 0.0, Worker.total_earned - credit_val),
+                                else_=0.0,
+                            ),
                             Worker.version: Worker.version + 1,
                         },
                         synchronize_session="fetch"

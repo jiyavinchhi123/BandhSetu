@@ -194,17 +194,6 @@ app = FastAPI(
 # GZip Compression Middleware (Compresses responses >= 500 bytes by up to 80%)
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
-# CORS Middleware
-origins = [str(origin).rstrip("/") for origin in settings.BACKEND_CORS_ORIGINS]
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=origins if origins else ["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
 
 @app.middleware("http")
 async def performance_and_fault_tolerance_middleware(request: Request, call_next):
@@ -266,6 +255,16 @@ async def performance_and_fault_tolerance_middleware(request: Request, call_next
                 "X-Request-ID": request_id,
             }
         )
+
+# Register CORS Middleware outermost so even unhandled 500 responses include CORS headers
+origins = [str(origin).rstrip("/") for origin in settings.BACKEND_CORS_ORIGINS]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins if origins else ["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # Include API v1 Router
 app.include_router(api_router, prefix=settings.API_V1_STR)
