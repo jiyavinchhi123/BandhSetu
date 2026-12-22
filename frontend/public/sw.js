@@ -1,7 +1,6 @@
-const CACHE_NAME = 'bandhsetu-shell-v1';
+const CACHE_NAME = 'bandhsetu-shell-v2';
 const SHELL_ASSETS = [
   '/',
-  '/manifest.webmanifest',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/bandhsetu-emblem.png',
@@ -28,8 +27,8 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  // Never cache API calls or cross-origin backend requests
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
+  // Never cache API calls, manifest, or cross-origin backend requests
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname === '/manifest.webmanifest') {
     return;
   }
 
