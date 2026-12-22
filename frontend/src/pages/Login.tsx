@@ -470,9 +470,9 @@ export const Login: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 bg-[#FFF9F6] relative">
-      {/* Top Right Controls: Create Company & Language Toggle */}
-      <div className="absolute top-4 right-4 sm:top-6 sm:right-6 flex items-center gap-2.5 z-20">
+    <div className="min-h-screen flex flex-col justify-center py-6 sm:py-12 px-4 sm:px-6 lg:px-8 bg-[#FFF9F6] relative">
+      {/* Top Controls: Aligned cleanly above card on mobile, top-right on desktop */}
+      <div className="w-full max-w-md mx-auto mb-4 flex items-center justify-between gap-2 z-20 sm:w-auto sm:max-w-none sm:mx-0 sm:mb-0 sm:absolute sm:top-6 sm:right-6 sm:justify-end sm:gap-2.5">
         <button
           type="button"
           onClick={() => {
