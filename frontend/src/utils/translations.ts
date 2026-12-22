@@ -1297,8 +1297,121 @@ const sortedDictionaryEntries = Object.entries(entityDictionary).sort(
   (a, b) => b[0].length - a[0].length
 );
 
+const reverseDictionaryEntries = Object.entries(entityDictionary)
+  .map(([en, gu]) => [gu, en] as const)
+  .sort((a, b) => b[0].length - a[0].length);
+
+const GU_VOWELS: Record<string, string> = {
+  'અ': 'a', 'આ': 'aa', 'ઇ': 'i', 'ઈ': 'ee', 'ઉ': 'u', 'ઊ': 'oo',
+  'ઋ': 'ri', 'એ': 'e', 'ઐ': 'ai', 'ઓ': 'o', 'ઔ': 'au',
+};
+
+const GU_CONSONANTS: Record<string, string> = {
+  'ક': 'k', 'ખ': 'kh', 'ગ': 'g', 'ઘ': 'gh', 'ઙ': 'ng',
+  'ચ': 'ch', 'છ': 'chh', 'જ': 'j', 'ઝ': 'jh', 'ઞ': 'ny',
+  'ટ': 't', 'ઠ': 'th', 'ડ': 'd', 'ઢ': 'dh', 'ણ': 'n',
+  'ત': 't', 'થ': 'th', 'દ': 'd', 'ધ': 'dh', 'ન': 'n',
+  'પ': 'p', 'ફ': 'ph', 'બ': 'b', 'ભ': 'bh', 'મ': 'm',
+  'ય': 'y', 'ર': 'r', 'લ': 'l', 'ળ': 'l', 'વ': 'v',
+  'શ': 'sh', 'ષ': 'sh', 'સ': 's', 'હ': 'h',
+};
+
+const GU_MATRAS: Record<string, string> = {
+  'ા': 'a', 'િ': 'i', 'ી': 'ee', 'ુ': 'u', 'ૂ': 'oo',
+  'ૃ': 'ri', 'ે': 'e', 'ૈ': 'ai', 'ો': 'o', 'ૌ': 'au',
+};
+
+const GU_DIGITS: Record<string, string> = {
+  '૦': '0', '૧': '1', '૨': '2', '૩': '3', '૪': '4',
+  '૫': '5', '૬': '6', '૭': '7', '૮': '8', '૯': '9',
+};
+
+function transliterateGujaratiWord(word: string): string {
+  const chars = Array.from(word);
+  let out = '';
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    const next = chars[i + 1];
+
+    if (GU_DIGITS[ch]) {
+      out += GU_DIGITS[ch];
+      continue;
+    }
+    if (GU_VOWELS[ch]) {
+      out += GU_VOWELS[ch];
+      continue;
+    }
+    if (GU_CONSONANTS[ch]) {
+      // Special conjuncts ક્ષ (ksh) and જ્ઞ (gn)
+      if (ch === 'ક' && next === '્' && chars[i + 2] === 'ષ') {
+        out += 'ksh';
+        i += 2;
+        const after = chars[i + 1];
+        if (!after || (!GU_MATRAS[after] && after !== '્')) {
+          if (i + 1 < chars.length) out += 'a';
+        }
+        continue;
+      }
+      if (ch === 'જ' && next === '્' && chars[i + 2] === 'ઞ') {
+        out += 'gn';
+        i += 2;
+        const after = chars[i + 1];
+        if (!after || (!GU_MATRAS[after] && after !== '્')) {
+          if (i + 1 < chars.length) out += 'a';
+        }
+        continue;
+      }
+
+      out += GU_CONSONANTS[ch];
+      if (next && GU_MATRAS[next]) {
+        // Matra follows directly; handled on next iteration
+      } else if (next === '્') {
+        // Virama suppresses inherent 'a'
+        i += 1;
+      } else if (i < chars.length - 1) {
+        // Inherent 'a' for non-final consonants
+        out += 'a';
+      }
+      continue;
+    }
+    if (GU_MATRAS[ch]) {
+      out += GU_MATRAS[ch];
+      continue;
+    }
+    if (ch === 'ં') {
+      const nextCons = next ? GU_CONSONANTS[next] : '';
+      out += nextCons && /^[pbm]/.test(nextCons) ? 'm' : 'n';
+      continue;
+    }
+    if (ch === 'ઃ') {
+      out += 'h';
+      continue;
+    }
+    if (ch === '્' || ch === 'ઁ') {
+      continue;
+    }
+    out += ch;
+  }
+  return out ? out.charAt(0).toUpperCase() + out.slice(1) : out;
+}
+
 export function translateEntityName(text: string | null | undefined, language: Language): string {
   if (!text) return '';
+
+  if (language === 'en') {
+    if (!/[\u0A80-\u0AFF]/.test(text)) {
+      return text;
+    }
+    let translated = text;
+    for (const [gu, en] of reverseDictionaryEntries) {
+      if (translated.includes(gu)) {
+        translated = translated.split(gu).join(en);
+      }
+    }
+    translated = translated.replace(/[\u0A80-\u0AFF]+/g, (word) => transliterateGujaratiWord(word));
+    return translated;
+  }
+
   if (language !== 'gu') return text;
 
   const trimmed = text.trim();
