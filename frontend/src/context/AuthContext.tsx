@@ -25,7 +25,14 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<UserProfile | null>(null);
+  const [user, setUser] = useState<UserProfile | null>(() => {
+    try {
+      const cached = localStorage.getItem('bandhej_user_profile');
+      return cached ? (JSON.parse(cached) as UserProfile) : null;
+    } catch {
+      return null;
+    }
+  });
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('bandhej_auth_token'));
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isLockedOut, setIsLockedOut] = useState<boolean>(false);
@@ -56,6 +63,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('bandhej_company_code');
     localStorage.removeItem('bandhej_business_id');
     localStorage.removeItem('bandhej_is_primary_admin');
+    localStorage.removeItem('bandhej_user_profile');
     setToken(null);
     setUser(null);
     setCompanyName('Vinchhi Bandhej');
@@ -87,6 +95,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const profile = await api.getMe();
       setUser(profile);
+      try {
+        localStorage.setItem('bandhej_user_profile', JSON.stringify(profile));
+      } catch {}
       if (profile.business_id) {
         setBusinessId(profile.business_id);
         localStorage.setItem('bandhej_business_id', String(profile.business_id));
@@ -103,7 +114,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           err.message || 'Access hours have ended or account locked by Owner.',
           err.emergencyContact || null
         );
-      } else {
+      } else if (err.status === 401 || err.status === 403 || err.status === 404) {
+        // Only clear saved credentials when backend explicitly rejects/expires the session
         clearAuth();
       }
     } finally {

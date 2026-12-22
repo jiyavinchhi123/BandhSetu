@@ -56,8 +56,8 @@ class Settings(BaseSettings):
     # JWT Authentication & Security
     JWT_SECRET_KEY: str = "bandhej-super-secret-key-change-in-production-min32chars"
     JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 14  # 14 hours
-    SESSION_INACTIVITY_TIMEOUT_MINUTES: int = 30  # Auto-expire inactive sessions after 30 mins
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 30  # 30 days
+    SESSION_INACTIVITY_TIMEOUT_MINUTES: int = 60 * 24 * 30  # Auto-expire inactive sessions after 30 days (1 month)
     INVITATION_EXPIRE_HOURS: int = 48  # User invitations expire after 48 hours
     MAX_FAILED_LOGIN_ATTEMPTS: int = 5  # Lock login temporarily after 5 consecutive failures
     LOGIN_LOCKOUT_MINUTES: int = 15  # 15-minute cooldown after brute-force lockout

@@ -123,9 +123,10 @@ def get_current_user(
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
-        # Refresh last_activity_at (throttled to every 30s to keep DB writes light)
+        # Refresh last_activity_at & slide session expiration (throttled to every 30s to keep DB writes light)
         if (now_utc - user_session.last_activity_at).total_seconds() >= 30:
             user_session.last_activity_at = now_utc
+            user_session.expires_at = now_utc + inactivity_limit
             db.commit()
 
     setattr(user, "_current_session_id", session_id)
