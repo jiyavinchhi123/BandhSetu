@@ -14,11 +14,17 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
+import { useIsStandalone } from '../../hooks/useIsStandalone';
 
 export const MobileNav: React.FC = () => {
   const { t, language, openLanguageModal } = useLanguage();
   const { role, logout } = useAuth();
   const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const isStandalone = useIsStandalone();
+
+  if (!isStandalone) {
+    return null;
+  }
 
   const mobileNavItems =
     role === 'admin'

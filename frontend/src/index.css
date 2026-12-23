@@ -71,9 +71,22 @@ input::-ms-clear {
   pointer-events: none !important;
 }
 
-/* Smooth touch scrolling */
+/* Smooth touch scrolling & tabular alignment */
 .touch-scroll {
   -webkit-overflow-scrolling: touch;
+}
+
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid rgba(162, 13, 56, 0.45);
+  outline-offset: 2px;
 }
 
 /* Print Styles */

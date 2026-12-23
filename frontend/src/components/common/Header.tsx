@@ -6,6 +6,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { translateEntityName } from '../../utils/translations';
 import { BandhaniLogo } from './BandhaniMotif';
+import { useIsStandalone } from '../../hooks/useIsStandalone';
 
 interface HeaderProps {
   searchTerm?: string;
@@ -20,6 +21,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu, isMobileMenuOp
   const { language, openLanguageModal, t } = useLanguage();
   const navigate = useNavigate();
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const isStandalone = useIsStandalone();
 
   const initials = user?.full_name
     ? user.full_name
@@ -31,7 +33,11 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu, isMobileMenuOp
     : 'BM';
 
   return (
-    <header className="sticky top-0 z-30 bg-[#FFF9F6]/90 backdrop-blur-md border-b border-[#F0E1E1] transition-all">
+    <header
+      className={`${
+        isStandalone ? 'sticky top-0' : 'relative md:sticky md:top-0'
+      } z-30 bg-[#FFF9F6]/90 backdrop-blur-md border-b border-[#F0E1E1] transition-all`}
+    >
       <div className="max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-2 sm:gap-4">
         {/* Mobile Hamburger + Logo Branding & Active Company */}
         <div className="flex items-center gap-2 md:hidden min-w-0">

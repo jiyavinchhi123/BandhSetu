@@ -6,12 +6,14 @@ import { MobileNav } from '../components/common/MobileNav';
 import { Header } from '../components/common/Header';
 import { LanguageSelectModal } from '../components/common/LanguageSelectModal';
 import { api, HealthResponse } from '../services/api';
+import { useIsStandalone } from '../hooks/useIsStandalone';
 
 export const AppLayout: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [isHealthLoading, setIsHealthLoading] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const isStandalone = useIsStandalone();
 
   useEffect(() => {
     if (!isMobileDrawerOpen) return;
@@ -77,7 +79,7 @@ export const AppLayout: React.FC = () => {
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 pb-28 md:pb-8 bg-[#FFF9F6]">
+      <div className={`flex-1 flex flex-col min-w-0 ${isStandalone ? 'pb-24 md:pb-8' : 'pb-8'} bg-[#FFF9F6]`}>
         <Header
           searchTerm={searchTerm}
           onSearchChange={setSearchTerm}
@@ -85,7 +87,7 @@ export const AppLayout: React.FC = () => {
           isMobileMenuOpen={isMobileDrawerOpen}
         />
 
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-7xl w-full mx-auto space-y-6">
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-5 sm:py-6 max-w-7xl w-full mx-auto space-y-6">
           {/* Child Page Outlet */}
           <Outlet context={{ searchTerm, health, isHealthLoading, refreshHealth: checkBackendHealth }} />
         </main>

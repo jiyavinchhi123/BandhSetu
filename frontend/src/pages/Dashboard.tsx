@@ -104,14 +104,14 @@ export const Dashboard: React.FC = () => {
             onClick={() => fetchMetrics(true)}
             disabled={refreshing}
             title={t('refresh', 'Refresh')}
-            className="p-2.5 bg-white hover:bg-[#FCEDEC] border border-[#F0E1E1] text-[#786773] hover:text-[#A20D38] rounded-full transition-all shadow-2xs shrink-0"
+            className="p-2.5 min-h-[44px] min-w-[44px] flex items-center justify-center bg-white hover:bg-[#FCEDEC] border border-[#F0E1E1] text-[#786773] hover:text-[#A20D38] rounded-full transition-all shadow-2xs shrink-0"
           >
             <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
           </button>
 
           <button
             onClick={() => navigate('/workers?action=add')}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#A20D38] hover:bg-[#880D32] text-white font-medium text-sm rounded-full shadow-xs transition-all active:scale-95 flex-1 sm:flex-initial"
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] bg-[#A20D38] hover:bg-[#880D32] text-white font-medium text-sm rounded-full shadow-xs transition-all active:scale-95 flex-1 sm:flex-initial"
           >
             <Plus className="w-4 h-4" />
             <span>{t('register_artisan', 'Register Artisan')}</span>
@@ -178,7 +178,7 @@ export const Dashboard: React.FC = () => {
             </div>
           </div>
           <div className="mt-4">
-            <div className="font-serif text-3xl font-bold text-emerald-800">
+            <div className="font-serif text-3xl font-bold text-emerald-800 tabular-nums">
               {loading ? '—' : `${piecesReceived} ${language === 'gu' ? 'પીસ' : 'pcs'}`}
             </div>
             <div className="text-xs text-[#786773] mt-1">
@@ -201,7 +201,7 @@ export const Dashboard: React.FC = () => {
             </div>
           </div>
           <div className="mt-4">
-            <div className="font-serif text-3xl font-bold text-[#A20D38]">
+            <div className="font-serif text-3xl font-bold text-[#A20D38] tabular-nums">
               {loading ? '—' : `${piecesPending} ${language === 'gu' ? 'પીસ' : 'pcs'}`}
             </div>
             <div className="text-xs font-medium text-[#786773] mt-1">
