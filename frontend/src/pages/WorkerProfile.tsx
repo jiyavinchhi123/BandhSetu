@@ -634,13 +634,13 @@ export const WorkerProfile: React.FC = () => {
         </div>
 
         {/* TWO-SIDED KHATA TABLE: LEFT = RECEIVED | RIGHT = GIVEN */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 border border-slate-200 rounded-xl overflow-hidden shadow-2xs divide-y lg:divide-y-0 lg:divide-x divide-slate-200 bg-white">
+        <div className="grid grid-cols-1 sm:grid-cols-2 border border-slate-200 rounded-xl overflow-hidden shadow-2xs divide-y sm:divide-y-0 sm:divide-x divide-slate-200 bg-white">
           
           {/* ======================================================== */}
           {/* LEFT SIDE: RECEIVED FROM WORKER                          */}
           {/* Format: DATE | NO. OF PCS | AMOUNT | NAME OF DESIGN     */}
           {/* ======================================================== */}
-          <div className="flex flex-col bg-white">
+          <div className="flex flex-col min-w-0 bg-white">
             {/* Section Header: Subtle Mint */}
             <div className="bg-emerald-50/70 border-b border-emerald-200/80 px-4 py-2.5 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -657,7 +657,7 @@ export const WorkerProfile: React.FC = () => {
             </div>
 
             <div className="overflow-x-auto flex-1">
-              <table className="w-full text-left border-collapse text-xs table-fixed min-w-[440px]">
+              <table className="w-full text-left border-collapse text-xs table-fixed min-w-[360px] lg:min-w-[440px]">
                 <thead>
                   <tr className="bg-emerald-50/40 border-b border-slate-200 text-[10px] sm:text-[11px] font-bold text-slate-600 uppercase tracking-wider">
                     <th className="py-2.5 px-3 w-[22%]">{t('col_date', 'Date')}</th>
@@ -716,7 +716,7 @@ export const WorkerProfile: React.FC = () => {
           {/* RIGHT SIDE: GIVEN TO WORKER                              */}
           {/* Format: DATE | NO. OF PCS | AMOUNT | NAME OF DESIGN     */}
           {/* ======================================================== */}
-          <div className="flex flex-col bg-white">
+          <div className="flex flex-col min-w-0 bg-white">
             {/* Section Header: Subtle Soft Pink / Rose */}
             <div className="bg-rose-50/70 border-b border-rose-200/80 px-4 py-2.5 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -733,7 +733,7 @@ export const WorkerProfile: React.FC = () => {
             </div>
 
             <div className="overflow-x-auto flex-1">
-              <table className="w-full text-left border-collapse text-xs table-fixed min-w-[440px]">
+              <table className="w-full text-left border-collapse text-xs table-fixed min-w-[360px] lg:min-w-[440px]">
                 <thead>
                   <tr className="bg-rose-50/40 border-b border-slate-200 text-[10px] sm:text-[11px] font-bold text-slate-600 uppercase tracking-wider">
                     <th className="py-2.5 px-3 w-[22%]">{t('col_date', 'Date')}</th>
